@@ -493,9 +493,12 @@ class FijiArchiveDistribution(ImageJDistributionABC):
         cache_parent: Path,
         runtime_directory: Path,
     ) -> ImageJRuntimeLaunch:
+        # _require_runtime reports resolved paths, so the staging directory is
+        # resolved too: a redirected or symlinked cache (a packaged Windows app's
+        # AppData, macOS /var) otherwise cannot be made relative to it.
         staging_directory = Path(
             tempfile.mkdtemp(prefix=f".{runtime_directory.name}.", dir=cache_parent)
-        )
+        ).resolve()
         archive_path: Path | None = None
         try:
             archive = asset.archive(
