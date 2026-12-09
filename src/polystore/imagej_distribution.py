@@ -493,12 +493,9 @@ class FijiArchiveDistribution(ImageJDistributionABC):
         cache_parent: Path,
         runtime_directory: Path,
     ) -> ImageJRuntimeLaunch:
-        # _require_runtime reports resolved paths, so the staging directory is
-        # resolved too: a redirected or symlinked cache (a packaged Windows app's
-        # AppData, macOS /var) otherwise cannot be made relative to it.
         staging_directory = Path(
             tempfile.mkdtemp(prefix=f".{runtime_directory.name}.", dir=cache_parent)
-        ).resolve()
+        )
         archive_path: Path | None = None
         try:
             archive = asset.archive(
@@ -520,12 +517,10 @@ class FijiArchiveDistribution(ImageJDistributionABC):
                     download_policy=self.download_policy,
                 )
             staging_directory.replace(runtime_directory)
-            return ImageJRuntimeLaunch(
-                imagej_directory=runtime_directory
-                / materialization.imagej_directory.relative_to(staging_directory),
-                java_home=runtime_directory
-                / materialization.java_home.relative_to(staging_directory),
-            )
+            # Report the runtime exactly as discovery does: through its resolved
+            # paths. A packaged Windows app sees AppData through a redirect, and
+            # launching java.exe from the unredirected path runs a different Java.
+            return self._require_runtime(runtime_directory)
         finally:
             if archive_path is not None:
                 archive_path.unlink(missing_ok=True)
