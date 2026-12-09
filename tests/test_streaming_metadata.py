@@ -133,7 +133,7 @@ def stream_request(
     source_handler,
     source_metadata=EMPTY_SOURCE_METADATA,
     *,
-    plate_path=None,
+    dataset_root=None,
     message_extra=None,
     producer=None,
 ):
@@ -147,7 +147,7 @@ def stream_request(
         source=ViewerStreamSource(
             identity=ViewerStreamSourceIdentity(
                 source_handler=source_handler,
-                plate_path=plate_path,
+                dataset_root=dataset_root,
             ),
             metadata=source_metadata,
         ),
@@ -200,7 +200,7 @@ def source_handler_with_parser(parser):
     source_handler = SourceHandlerStub()
     source_handler.parser = parser
     source_handler.metadata_handler = SimpleNamespace(
-        get_component_values=lambda _plate_path, _component_name: None
+        get_component_values=lambda _dataset_root, _component_name: None
     )
     return source_handler
 

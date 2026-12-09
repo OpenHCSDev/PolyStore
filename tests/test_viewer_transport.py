@@ -41,8 +41,8 @@ class FilenameParserFixture(ViewerFilenameParserABC):
 
 
 class MetadataHandlerFixture(ViewerMetadataHandlerABC):
-    def get_component_values(self, plate_path, component_name):
-        return f"{plate_path}:{component_name}"
+    def get_component_values(self, dataset_root, component_name):
+        return f"{dataset_root}:{component_name}"
 
 
 class SourceHandlerFixture(ViewerSourceHandlerABC):
@@ -56,12 +56,12 @@ EMPTY_SOURCE_METADATA = BatchViewerStreamSourceMetadata({"well": "A01", "site": 
 def stream_source(
     source_metadata=EMPTY_SOURCE_METADATA,
     *,
-    plate_path="/tmp/plate",
+    dataset_root="/tmp/plate",
 ):
     return ViewerStreamSource(
         identity=ViewerStreamSourceIdentity(
             source_handler=SourceHandlerFixture(),
-            plate_path=plate_path,
+            dataset_root=dataset_root,
         ),
         metadata=source_metadata,
     )
@@ -99,7 +99,7 @@ def test_viewer_stream_kwargs_declares_explicit_backend_request() -> None:
                     {"well": "A01", "site": 2},
                 ),
             ),
-            plate_path="/tmp/plate",
+            dataset_root="/tmp/plate",
         ),
         message_extra={"component_value_domain": {"well": ["A01"]}},
         images_dir="/tmp/images",

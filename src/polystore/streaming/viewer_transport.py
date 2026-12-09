@@ -70,7 +70,7 @@ class ViewerMetadataHandlerABC(ABC):
     @abstractmethod
     def get_component_values(
         self,
-        plate_path: str | Path | None,
+        dataset_root: str | Path | None,
         component_name: str,
     ) -> ViewerWireValue:
         """Return display-name metadata for one component."""
@@ -406,10 +406,10 @@ class ViewerStreamBatchItemSource(ViewerStreamItemPayload):
 
 @dataclass(frozen=True)
 class ViewerStreamSourceIdentity:
-    """Stable source identity shared by all stream batches for one plate."""
+    """Stable source identity shared by all stream batches for one dataset."""
 
     source_handler: ViewerSourceHandlerABC
-    plate_path: str | Path | None = None
+    dataset_root: str | Path | None = None
 
 
 class ViewerStreamKwarg(str, Enum):
