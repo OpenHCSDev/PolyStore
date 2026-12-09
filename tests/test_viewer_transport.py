@@ -10,7 +10,7 @@ from polystore.streaming.viewer_transport import (
     ViewerDisplayConfigABC,
     ViewerFilenameParserABC,
     ViewerMetadataHandlerABC,
-    ViewerMicroscopeHandlerABC,
+    ViewerSourceHandlerABC,
     ViewerStreamBackendKwargs,
     ViewerStreamKwarg,
     ViewerStreamProducer,
@@ -45,7 +45,7 @@ class MetadataHandlerFixture(ViewerMetadataHandlerABC):
         return f"{plate_path}:{component_name}"
 
 
-class MicroscopeHandlerFixture(ViewerMicroscopeHandlerABC):
+class SourceHandlerFixture(ViewerSourceHandlerABC):
     parser = FilenameParserFixture()
     metadata_handler = MetadataHandlerFixture()
 
@@ -60,7 +60,7 @@ def stream_source(
 ):
     return ViewerStreamSource(
         identity=ViewerStreamSourceIdentity(
-            microscope_handler=MicroscopeHandlerFixture(),
+            source_handler=SourceHandlerFixture(),
             plate_path=plate_path,
         ),
         metadata=source_metadata,

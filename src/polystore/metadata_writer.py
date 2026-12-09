@@ -60,13 +60,13 @@ class MetadataConfig:
     AVAILABLE_BACKENDS_KEY: str = "available_backends"
     DEFAULT_TIMEOUT: float = LOCK_CONFIG.DEFAULT_TIMEOUT
 
-    def metadata_path(self, plate_root: Union[str, Path]) -> Path:
+    def metadata_path(self, dataset_root: Union[str, Path]) -> Path:
         """Resolve this namespace's metadata, independent of other consumers."""
-        return Path(plate_root) / self.METADATA_FILENAME
+        return Path(dataset_root) / self.METADATA_FILENAME
 
-    def managed_paths(self, plate_root: Union[str, Path]) -> tuple[Path, Path]:
+    def managed_paths(self, dataset_root: Union[str, Path]) -> tuple[Path, Path]:
         """Metadata and lock owned by this namespace's transaction."""
-        path = self.metadata_path(plate_root)
+        path = self.metadata_path(dataset_root)
         return path, LOCK_CONFIG.lock_path(path)
 
 
@@ -150,14 +150,14 @@ class AtomicMetadataWriter:
 
 
 
-def get_metadata_path(plate_root: Union[str, Path]) -> Path:
+def get_metadata_path(dataset_root: Union[str, Path]) -> Path:
     """
     Get the standard metadata file path for a plate root directory.
     
     Args:
-        plate_root: Path to the plate root directory
+        dataset_root: Path to the plate root directory
         
     Returns:
         Path to the metadata file
     """
-    return METADATA_CONFIG.metadata_path(plate_root)
+    return METADATA_CONFIG.metadata_path(dataset_root)

@@ -23,7 +23,7 @@ from polystore.streaming.viewer_transport import (
     IndexedViewerStreamSourceMetadata,
     PathMappedViewerStreamSourceMetadata,
     ViewerDisplayConfigABC,
-    ViewerMicroscopeHandlerABC,
+    ViewerSourceHandlerABC,
     ViewerStreamItemPayload,
     ViewerStreamProducer,
     ViewerStreamRequest,
@@ -130,7 +130,7 @@ EMPTY_SOURCE_METADATA = BatchViewerStreamSourceMetadata(
 
 
 def stream_request(
-    microscope_handler,
+    source_handler,
     source_metadata=EMPTY_SOURCE_METADATA,
     *,
     plate_path=None,
@@ -146,7 +146,7 @@ def stream_request(
         display_config=DisplayConfigStub(),
         source=ViewerStreamSource(
             identity=ViewerStreamSourceIdentity(
-                microscope_handler=microscope_handler,
+                source_handler=source_handler,
                 plate_path=plate_path,
             ),
             metadata=source_metadata,
@@ -193,16 +193,16 @@ def test_streaming_backend_accepts_only_nonempty_display_payloads() -> None:
     assert not backend.accepts_payload(np.ones((2, 2)), "result.csv")
 
 
-def microscope_handler_with_parser(parser):
-    class MicroscopeHandlerStub(ViewerMicroscopeHandlerABC):
+def source_handler_with_parser(parser):
+    class SourceHandlerStub(ViewerSourceHandlerABC):
         pass
 
-    microscope_handler = MicroscopeHandlerStub()
-    microscope_handler.parser = parser
-    microscope_handler.metadata_handler = SimpleNamespace(
+    source_handler = SourceHandlerStub()
+    source_handler.parser = parser
+    source_handler.metadata_handler = SimpleNamespace(
         get_component_values=lambda _plate_path, _component_name: None
     )
-    return microscope_handler
+    return source_handler
 
 
 def test_streaming_source_metadata_is_abstract_boundary() -> None:
@@ -215,7 +215,7 @@ def test_streaming_source_metadata_is_abstract_boundary() -> None:
 
 def test_streaming_batch_items_reject_unparsed_artifact_filename() -> None:
     backend = MetadataProbeStreamingBackend()
-    microscope_handler = microscope_handler_with_parser(
+    source_handler = source_handler_with_parser(
         SimpleNamespace(parse_filename=lambda _filename: None)
     )
 
@@ -226,7 +226,7 @@ def test_streaming_batch_items_reject_unparsed_artifact_filename() -> None:
                 [object()],
                 ["A01_s001_w1_z001_t001_Nuclei_step3_rois.roi.zip"],
                 stream_request(
-                    microscope_handler,
+                    source_handler,
                     PathMappedViewerStreamSourceMetadata(metadata_by_path={}),
                 ),
             )
@@ -235,7 +235,7 @@ def test_streaming_batch_items_reject_unparsed_artifact_filename() -> None:
 
 def test_streaming_batch_items_accept_per_path_component_metadata() -> None:
     backend = MetadataProbeStreamingBackend()
-    microscope_handler = microscope_handler_with_parser(
+    source_handler = source_handler_with_parser(
         SimpleNamespace(parse_filename=lambda _filename: None)
     )
 
@@ -245,7 +245,7 @@ def test_streaming_batch_items_accept_per_path_component_metadata() -> None:
             [object()],
             ["A01_s001_w1_z001_t001_Nuclei_step3_rois.roi.zip"],
             stream_request(
-                microscope_handler,
+                source_handler,
                 PathMappedViewerStreamSourceMetadata(
                     metadata_by_path={
                         "A01_s001_w1_z001_t001_Nuclei_step3_rois.roi.zip": {
@@ -272,7 +272,7 @@ def test_streaming_batch_items_accept_per_path_component_metadata() -> None:
 
 def test_streaming_batch_items_preserve_item_aligned_producer_identities() -> None:
     backend = MetadataProbeStreamingBackend()
-    microscope_handler = microscope_handler_with_parser(
+    source_handler = source_handler_with_parser(
         SimpleNamespace(parse_filename=lambda _filename: None)
     )
     producers = tuple(
@@ -292,7 +292,7 @@ def test_streaming_batch_items_preserve_item_aligned_producer_identities() -> No
             [object(), object()],
             ["A01_s001_w1.tif", "A01_s001_w2.tif"],
             stream_request(
-                microscope_handler,
+                source_handler,
                 IndexedViewerStreamSourceMetadata(
                     metadata_by_index=(
                         {"well": "A01", "site": 1, "channel": 1},
@@ -327,7 +327,7 @@ def test_streaming_item_component_metadata_preserves_explicit_fields() -> None:
 
 def test_streaming_batch_message_declares_component_value_domain() -> None:
     backend = MetadataProbeStreamingBackend()
-    microscope_handler = microscope_handler_with_parser(
+    source_handler = source_handler_with_parser(
         SimpleNamespace(parse_filename=lambda _filename: None)
     )
 
@@ -337,7 +337,7 @@ def test_streaming_batch_message_declares_component_value_domain() -> None:
             [object(), object()],
             ["A01_s001_w1_z001_t001.tif", "A01_s002_w2_z001_t001.tif"],
             stream_request(
-                microscope_handler,
+                source_handler,
                 IndexedViewerStreamSourceMetadata(
                     metadata_by_index=(
                         {"well": "A01", "site": 1, "channel": 1},
@@ -357,7 +357,7 @@ def test_streaming_batch_message_declares_component_value_domain() -> None:
 
 def test_streaming_batch_message_honors_declared_component_metadata_payload() -> None:
     backend = MetadataProbeStreamingBackend()
-    microscope_handler = microscope_handler_with_parser(
+    source_handler = source_handler_with_parser(
         SimpleNamespace(parse_filename=lambda _filename: None)
     )
 
@@ -367,7 +367,7 @@ def test_streaming_batch_message_honors_declared_component_metadata_payload() ->
             [object()],
             ["A01_s001_w1_z001_t001.tif"],
             stream_request(
-                microscope_handler,
+                source_handler,
                 BatchViewerStreamSourceMetadata(
                     {"well": "A01", "site": 1, "channel": 1}
                 ),
@@ -387,7 +387,7 @@ def test_streaming_batch_message_honors_declared_component_metadata_payload() ->
 
 def test_streaming_batch_message_rejects_partial_declared_component_metadata_payload() -> None:
     backend = MetadataProbeStreamingBackend()
-    microscope_handler = microscope_handler_with_parser(
+    source_handler = source_handler_with_parser(
         SimpleNamespace(parse_filename=lambda _filename: None)
     )
 
@@ -398,7 +398,7 @@ def test_streaming_batch_message_rejects_partial_declared_component_metadata_pay
                 [object()],
                 ["A01_s001_w1_z001_t001.tif"],
                 stream_request(
-                    microscope_handler,
+                    source_handler,
                     BatchViewerStreamSourceMetadata(
                         {"well": "A01", "site": 1, "channel": 1}
                     ),
