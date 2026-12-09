@@ -42,7 +42,7 @@ from ..roi_converters import ROIShapeNapariPayloadConverter
 from ..streaming_constants import StreamingDataType
 from ..zmq_config import POLYSTORE_ZMQ_CONFIG
 from .viewer_transport import (
-    ViewerMicroscopeHandlerABC,
+    ViewerSourceHandlerABC,
     ViewerStreamBackendKwargs,
     ViewerStreamBatchItemInput,
     ViewerStreamBatchItemSource,
@@ -380,7 +380,7 @@ class StreamingComponentNamesMetadataCollector:
     @staticmethod
     def collect(
         plate_path: FilePath | None,
-        microscope_handler: ViewerMicroscopeHandlerABC,
+        source_handler: ViewerSourceHandlerABC,
         request: StreamingComponentNamesRequest,
     ) -> dict[str, ViewerWireValue]:
         component_names_metadata = {}
@@ -391,7 +391,7 @@ class StreamingComponentNamesMetadataCollector:
             return component_names_metadata
 
         for component_name in request.component_names:
-            metadata = microscope_handler.metadata_handler.get_component_values(
+            metadata = source_handler.metadata_handler.get_component_values(
                 plate_path,
                 component_name,
             )
@@ -488,7 +488,7 @@ class StreamingComponentMetadataPayloadAuthority:
             component_names_metadata=(
                 StreamingComponentNamesMetadataCollector.collect(
                     request.stream_request.source.identity.plate_path,
-                    request.stream_request.source.identity.microscope_handler,
+                    request.stream_request.source.identity.source_handler,
                     request.component_names_request,
                 )
             ),

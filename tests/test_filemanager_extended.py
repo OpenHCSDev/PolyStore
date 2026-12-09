@@ -187,7 +187,7 @@ class TestFileManagerInit:
 
         assert set(restored.registry) == expected_registry_keys
         assert restored.registry is not filemanager.registry
-        assert restored.registry[Backend.VIRTUAL_WORKSPACE.value].plate_root == tmp_path
+        assert restored.registry[Backend.VIRTUAL_WORKSPACE.value].dataset_root == tmp_path
         assert (
             restored.registry[Backend.ZARR.value].config
             == filemanager.registry[Backend.ZARR.value].config

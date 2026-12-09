@@ -76,7 +76,7 @@ class ViewerMetadataHandlerABC(ABC):
         """Return display-name metadata for one component."""
 
 
-class ViewerMicroscopeHandlerABC(ABC):
+class ViewerSourceHandlerABC(ABC):
     """Microscope-handler surface used by viewer streaming."""
 
     parser: ViewerFilenameParserABC
@@ -408,7 +408,7 @@ class ViewerStreamBatchItemSource(ViewerStreamItemPayload):
 class ViewerStreamSourceIdentity:
     """Stable source identity shared by all stream batches for one plate."""
 
-    microscope_handler: ViewerMicroscopeHandlerABC
+    source_handler: ViewerSourceHandlerABC
     plate_path: str | Path | None = None
 
 

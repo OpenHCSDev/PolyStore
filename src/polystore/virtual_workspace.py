@@ -207,21 +207,21 @@ class VirtualWorkspaceBackend(ReadOnlyBackend, PicklableBackend):
 
     def __init__(
         self,
-        plate_root: Path,
+        dataset_root: Path,
         *,
         metadata_config: MetadataConfig = METADATA_CONFIG,
     ):
         self._registry: Mapping[str, BackendBase] | None = None
-        self._open_workspace(plate_root=plate_root, metadata_config=metadata_config)
+        self._open_workspace(dataset_root=dataset_root, metadata_config=metadata_config)
 
     def _open_workspace(
         self,
         *,
-        plate_root: Path,
+        dataset_root: Path,
         metadata_config: MetadataConfig,
     ) -> None:
         """Open one declared workspace, replacing its namespace-bound cache."""
-        self.plate_root = Path(plate_root)
+        self.dataset_root = Path(dataset_root)
         self.metadata_config = metadata_config
         self._mapping_cache: Optional[Dict[str, SourcePixelRef]] = None
         self._cache_mtime: Optional[float] = None
@@ -237,18 +237,18 @@ class VirtualWorkspaceBackend(ReadOnlyBackend, PicklableBackend):
         params: Optional[Dict[str, Any]],
     ) -> "VirtualWorkspaceBackend":
         if not params:
-            raise ValueError("VirtualWorkspaceBackend requires plate_root.")
+            raise ValueError("VirtualWorkspaceBackend requires dataset_root.")
         return cls(**params)
 
     def get_connection_params(self) -> Optional[Dict[str, Any]]:
         return {
-            "plate_root": str(self.plate_root),
+            "dataset_root": str(self.dataset_root),
             "metadata_config": self.metadata_config,
         }
 
     def set_connection_params(self, params: Optional[Dict[str, Any]]) -> None:
         if not params:
-            raise ValueError("VirtualWorkspaceBackend requires plate_root.")
+            raise ValueError("VirtualWorkspaceBackend requires dataset_root.")
         self._open_workspace(**params)
 
     @staticmethod
@@ -257,7 +257,7 @@ class VirtualWorkspaceBackend(ReadOnlyBackend, PicklableBackend):
         return "" if normalized == "." else normalized
 
     def _load_mapping(self) -> Dict[str, SourcePixelRef]:
-        metadata_path = self.metadata_config.metadata_path(self.plate_root)
+        metadata_path = self.metadata_config.metadata_path(self.dataset_root)
         if not metadata_path.exists():
             raise FileNotFoundError(f"Metadata not found: {metadata_path}")
         current_mtime = metadata_path.stat().st_mtime
@@ -280,13 +280,13 @@ class VirtualWorkspaceBackend(ReadOnlyBackend, PicklableBackend):
             raise ValueError(f"No workspace_mapping in {metadata_path}")
         self._mapping_cache = combined_mapping
         self._cache_mtime = current_mtime
-        logger.info("Loaded %s mappings for %s", len(combined_mapping), self.plate_root)
+        logger.info("Loaded %s mappings for %s", len(combined_mapping), self.dataset_root)
         return combined_mapping
 
     def _resolve_ref(self, path: Union[str, Path]) -> SourcePixelRef:
         path_obj = Path(path)
         try:
-            relative_path = path_obj.relative_to(self.plate_root)
+            relative_path = path_obj.relative_to(self.dataset_root)
         except ValueError:
             relative_path = path_obj
         relative_str = self._normalize_relative_path(str(relative_path))
@@ -308,7 +308,7 @@ class VirtualWorkspaceBackend(ReadOnlyBackend, PicklableBackend):
     def _load_ref(self, ref: SourcePixelRef, **kwargs: Any) -> Any:
         return ref.load(
             self._registry_for_ref(),
-            base_path=self.plate_root,
+            base_path=self.dataset_root,
             **kwargs,
         )
 
@@ -319,7 +319,7 @@ class VirtualWorkspaceBackend(ReadOnlyBackend, PicklableBackend):
     ) -> ImageSamplingResult:
         return ref.sample(
             self._registry_for_ref(),
-            base_path=self.plate_root,
+            base_path=self.dataset_root,
             request=request,
         )
 
@@ -327,7 +327,7 @@ class VirtualWorkspaceBackend(ReadOnlyBackend, PicklableBackend):
         ref = self._resolve_ref(path)
         return ref.resolved_address(
             self._registry_for_ref(),
-            base_path=self.plate_root,
+            base_path=self.dataset_root,
         )
 
     def resolve_address(
@@ -368,7 +368,7 @@ class VirtualWorkspaceBackend(ReadOnlyBackend, PicklableBackend):
             payload = first_ref.source_backend(self._registry_for_ref()).load(
                 first_ref.resolved_address(
                     self._registry_for_ref(),
-                    base_path=self.plate_root,
+                    base_path=self.dataset_root,
                 ),
                 **kwargs,
             )
@@ -389,7 +389,7 @@ class VirtualWorkspaceBackend(ReadOnlyBackend, PicklableBackend):
         del kwargs
         directory_path = Path(directory)
         try:
-            relative_directory = directory_path.relative_to(self.plate_root)
+            relative_directory = directory_path.relative_to(self.dataset_root)
         except ValueError:
             relative_directory = directory_path
         relative_directory_text = self._normalize_relative_path(
@@ -417,14 +417,14 @@ class VirtualWorkspaceBackend(ReadOnlyBackend, PicklableBackend):
                 and path.suffix.lower() not in lowercase_extensions
             ):
                 continue
-            results.append(str(self.plate_root / virtual_relative))
+            results.append(str(self.dataset_root / virtual_relative))
         return sorted(results)
 
     def list_dir(self, path: Union[str, Path]) -> List[str]:
         path_obj = Path(path)
         if path_obj.is_absolute():
             try:
-                path_obj = path_obj.relative_to(self.plate_root)
+                path_obj = path_obj.relative_to(self.dataset_root)
             except ValueError as exc:
                 raise FileNotFoundError(
                     f"Path not under plate root: {path_obj}"
@@ -443,7 +443,7 @@ class VirtualWorkspaceBackend(ReadOnlyBackend, PicklableBackend):
         path_obj = Path(path)
         if path_obj.is_absolute():
             try:
-                path_obj = path_obj.relative_to(self.plate_root)
+                path_obj = path_obj.relative_to(self.dataset_root)
             except ValueError:
                 return None
         return self._normalize_relative_path(str(path_obj))
