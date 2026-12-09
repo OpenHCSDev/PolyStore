@@ -379,20 +379,20 @@ class StreamingComponentNamesMetadataCollector:
 
     @staticmethod
     def collect(
-        plate_path: FilePath | None,
+        dataset_root: FilePath | None,
         source_handler: ViewerSourceHandlerABC,
         request: StreamingComponentNamesRequest,
     ) -> dict[str, ViewerWireValue]:
         component_names_metadata = {}
 
-        if plate_path is None:
+        if dataset_root is None:
             if request.verbose and request.log_prefix:
-                logger.warning("%s: No plate_path in kwargs", request.log_prefix)
+                logger.warning("%s: No dataset_root in kwargs", request.log_prefix)
             return component_names_metadata
 
         for component_name in request.component_names:
             metadata = source_handler.metadata_handler.get_component_values(
-                plate_path,
+                dataset_root,
                 component_name,
             )
             if request.verbose and request.log_prefix:
@@ -487,7 +487,7 @@ class StreamingComponentMetadataPayloadAuthority:
         return ViewerComponentMetadataPayload(
             component_names_metadata=(
                 StreamingComponentNamesMetadataCollector.collect(
-                    request.stream_request.source.identity.plate_path,
+                    request.stream_request.source.identity.dataset_root,
                     request.stream_request.source.identity.source_handler,
                     request.component_names_request,
                 )

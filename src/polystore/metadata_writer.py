@@ -13,41 +13,41 @@ from .atomic import atomic_update_json, FileLockError, LOCK_CONFIG
 logger = logging.getLogger(__name__)
 
 
-def get_subdirectory_name(input_dir: Union[str, Path], plate_path: Union[str, Path]) -> str:
+def get_subdirectory_name(input_dir: Union[str, Path], dataset_root: Union[str, Path]) -> str:
     """
     Determine subdirectory name for metadata.
 
-    Returns "." if input_dir equals plate_path (plate root), otherwise returns
+    Returns "." if input_dir equals dataset_root (dataset root), otherwise returns
     the directory name.
 
     Args:
         input_dir: Input directory path
-        plate_path: Plate root path
+        dataset_root: Dataset root path
 
     Returns:
         Subdirectory name ("." for plate root, directory name otherwise)
     """
     input_path = Path(input_dir)
-    plate_path = Path(plate_path)
-    return "." if input_path == plate_path else input_path.name
+    dataset_root = Path(dataset_root)
+    return "." if input_path == dataset_root else input_path.name
 
 
-def resolve_subdirectory_path(subdir_name: str, plate_path: Union[str, Path]) -> Path:
+def resolve_subdirectory_path(subdir_name: str, dataset_root: Union[str, Path]) -> Path:
     """
     Convert subdirectory name from metadata to actual path.
 
-    Inverse of get_subdirectory_name(). Returns plate_path if subdir_name is ".",
-    otherwise returns plate_path / subdir_name.
+    Inverse of get_subdirectory_name(). Returns dataset_root if subdir_name is ".",
+    otherwise returns dataset_root / subdir_name.
 
     Args:
         subdir_name: Subdirectory name from metadata ("." for plate root)
-        plate_path: Plate root path
+        dataset_root: Dataset root path
 
     Returns:
-        Resolved path (plate_path for ".", plate_path/subdir_name otherwise)
+        Resolved path (dataset_root for ".", dataset_root/subdir_name otherwise)
     """
-    plate_path = Path(plate_path)
-    return plate_path if subdir_name == "." else plate_path / subdir_name
+    dataset_root = Path(dataset_root)
+    return dataset_root if subdir_name == "." else dataset_root / subdir_name
 
 
 @dataclass(frozen=True)
