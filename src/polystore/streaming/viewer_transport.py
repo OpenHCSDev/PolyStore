@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -9,6 +10,7 @@ from enum import Enum
 from pathlib import Path
 from typing import (
     ClassVar,
+    Self,
     TypeAlias,
 )
 
@@ -67,10 +69,18 @@ class ViewerFilenameParserABC(ABC):
 class ViewerMetadataHandlerABC(ABC):
     """Metadata-handler surface needed by viewer component labels."""
 
+    dataset_root: str | Path | None
+
+    def at(self, dataset_root: str | Path | None) -> Self:
+        """A copy of this ViewerMetadataHandlerABC bound to one `dataset_root`."""
+
+        bound = copy.copy(self)
+        bound.dataset_root = dataset_root
+        return bound
+
     @abstractmethod
     def get_component_values(
         self,
-        dataset_root: str | Path | None,
         component_name: str,
     ) -> ViewerWireValue:
         """Return display-name metadata for one component."""
