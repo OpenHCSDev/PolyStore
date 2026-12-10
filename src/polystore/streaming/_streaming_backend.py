@@ -391,8 +391,7 @@ class StreamingComponentNamesMetadataCollector:
             return component_names_metadata
 
         for component_name in request.component_names:
-            metadata = source_handler.metadata_handler.get_component_values(
-                dataset_root,
+            metadata = source_handler.metadata_handler.at(dataset_root).get_component_values(
                 component_name,
             )
             if request.verbose and request.log_prefix:
