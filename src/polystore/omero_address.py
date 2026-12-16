@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-from abc import ABC, abstractmethod
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import Enum
@@ -43,178 +42,104 @@ class OMEROAddressTemplateField:
 
         return f"{{{self.name}}}"
 
+    def __format__(self, format_spec: str) -> str:
+        return self.render()
+
 
 OMEROAddressTemplateValue = OMEROAddressValue | OMEROAddressTemplateField
-
-
-class OMEROAddressComponentBehaviorABC(ABC):
-    """Leaf behavior owned by one OMERO address component declaration."""
-
-    @property
-    @abstractmethod
-    def is_plane_coordinate(self) -> bool:
-        """Return whether this component indexes pixels within a well image."""
-
-    @abstractmethod
-    def normalize(self, component_name: str, value: object) -> OMEROAddressValue:
-        """Normalize one declared component value."""
-
-    @abstractmethod
-    def filename_pattern(self, component_name: str) -> str:
-        """Return this component's named-capture filename grammar."""
-
-    @abstractmethod
-    def filename_fragment(self, component_name: str, value: object) -> str:
-        """Render one normalized component value."""
-
-    @abstractmethod
-    def filename_template_pattern(self, component_name: str) -> str:
-        """Return this component's exact-or-symbolic template grammar."""
-
-    @abstractmethod
-    def filename_template_fragment(self, component_name: str, value: object) -> str:
-        """Render one exact value or nominal symbolic template field."""
-
-    def normalize_template(
-        self,
-        component_name: str,
-        value: object,
-    ) -> OMEROAddressTemplateValue:
-        """Normalize one exact value or serialized template field."""
-
-        if isinstance(value, OMEROAddressTemplateField):
-            return value
-        template_field = OMEROAddressTemplateField.from_value(value)
-        if template_field is not None:
-            return template_field
-        return self.normalize(component_name, value)
-
-    def zero_based(self, component_name: str, value: object) -> int:
-        """Project a plane coordinate onto a zero-based OMERO array index."""
-
-        raise TypeError(f"{component_name} is not an OMERO plane coordinate")
-
-
-@dataclass(frozen=True, slots=True)
-class OMEROWellComponentBehavior(OMEROAddressComponentBehaviorABC):
-    """Own well-label parsing and rendering behavior."""
-
-    @property
-    def is_plane_coordinate(self) -> bool:
-        return False
-
-    def normalize(self, component_name: str, value: object) -> str:
-        del component_name
-        if isinstance(value, OMEROWellAddress):
-            return value.label
-        return OMEROWellAddress.from_label(str(value)).label
-
-    def filename_pattern(self, component_name: str) -> str:
-        return OMEROWellAddress.filename_pattern(component_name)
-
-    def filename_fragment(self, component_name: str, value: object) -> str:
-        return self.normalize(component_name, value)
-
-    def filename_template_pattern(self, component_name: str) -> str:
-        return (
-            f"(?P<{component_name}>(?:[A-Za-z]+\\d+|"
-            f"{OMEROAddressTemplateField.capture_pattern()}))"
-        )
-
-    def filename_template_fragment(self, component_name: str, value: object) -> str:
-        normalized = self.normalize_template(component_name, value)
-        if isinstance(normalized, OMEROAddressTemplateField):
-            return normalized.render()
-        return cast(str, normalized)
-
-
-@dataclass(frozen=True, slots=True)
-class OMEROPlaneCoordinateBehavior(OMEROAddressComponentBehaviorABC):
-    """Own one positive one-based plane coordinate's wire behavior."""
-
-    prefix: str
-    padding: int
-
-    @property
-    def is_plane_coordinate(self) -> bool:
-        return True
-
-    def normalize(self, component_name: str, value: object) -> int:
-        if isinstance(value, bool):
-            raise ValueError(f"{component_name} must be a positive integer")
-        if isinstance(value, int):
-            normalized = value
-        elif isinstance(value, str) and value.strip().isdecimal():
-            normalized = int(value.strip())
-        else:
-            raise ValueError(f"{component_name} must be a positive integer")
-        if normalized < 1:
-            raise ValueError(f"{component_name} must be a positive integer")
-        return normalized
-
-    def filename_pattern(self, component_name: str) -> str:
-        return f"_{self.prefix}(?P<{component_name}>\\d+)"
-
-    def filename_fragment(self, component_name: str, value: object) -> str:
-        normalized = self.normalize(component_name, value)
-        return f"_{self.prefix}{normalized:0{self.padding}d}"
-
-    def filename_template_pattern(self, component_name: str) -> str:
-        return (
-            f"_{self.prefix}(?P<{component_name}>(?:\\d+|"
-            f"{OMEROAddressTemplateField.capture_pattern()}))"
-        )
-
-    def filename_template_fragment(self, component_name: str, value: object) -> str:
-        normalized = self.normalize_template(component_name, value)
-        if isinstance(normalized, OMEROAddressTemplateField):
-            return f"_{self.prefix}{normalized.render()}"
-        return f"_{self.prefix}{normalized:0{self.padding}d}"
-
-    def zero_based(self, component_name: str, value: object) -> int:
-        return self.normalize(component_name, value) - 1
 
 
 class OMEROAddressComponent(Enum):
     """Single declaration of every component in an OMERO virtual address."""
 
-    WELL = OMEROWellComponentBehavior()
-    SITE = OMEROPlaneCoordinateBehavior("s", 3)
-    CHANNEL = OMEROPlaneCoordinateBehavior("w", 0)
-    Z_INDEX = OMEROPlaneCoordinateBehavior("z", 3)
-    TIMEPOINT = OMEROPlaneCoordinateBehavior("t", 3)
+    is_plane_coordinate: bool
+    prefix: str
+    padding: int
+
+    WELL = ("well", False, "", 0)
+    SITE = ("site", True, "s", 3)
+    CHANNEL = ("channel", True, "w", 0)
+    Z_INDEX = ("z_index", True, "z", 3)
+    TIMEPOINT = ("timepoint", True, "t", 3)
+
+    def __new__(
+        cls,
+        value: str,
+        is_plane_coordinate: bool,
+        prefix: str,
+        padding: int,
+    ):
+        member = object.__new__(cls)
+        member._value_ = value
+        member.is_plane_coordinate = is_plane_coordinate
+        member.prefix = prefix
+        member.padding = padding
+        return member
 
     @property
     def component_name(self) -> str:
         return self.name.lower()
 
-    @property
-    def is_plane_coordinate(self) -> bool:
-        return self.value.is_plane_coordinate
-
     def normalize(self, value: object) -> OMEROAddressValue:
-        return self.value.normalize(self.component_name, value)
+        if not self.is_plane_coordinate:
+            if isinstance(value, OMEROWellAddress):
+                return value.label
+            return OMEROWellAddress.from_label(str(value)).label
+        if isinstance(value, bool):
+            raise ValueError(f"{self.component_name} must be a positive integer")
+        if isinstance(value, int):
+            normalized = value
+        elif isinstance(value, str) and value.strip().isdecimal():
+            normalized = int(value.strip())
+        else:
+            raise ValueError(f"{self.component_name} must be a positive integer")
+        if normalized < 1:
+            raise ValueError(f"{self.component_name} must be a positive integer")
+        return normalized
 
     def filename_pattern(self) -> str:
-        return self.value.filename_pattern(self.component_name)
+        if not self.is_plane_coordinate:
+            return OMEROWellAddress.filename_pattern(self.component_name)
+        return f"_{self.prefix}(?P<{self.component_name}>\\d+)"
 
     def filename_fragment(self, value: object) -> str:
-        return self.value.filename_fragment(self.component_name, value)
+        normalized = self.normalize(value)
+        if not self.is_plane_coordinate:
+            return cast(str, normalized)
+        return f"_{self.prefix}{normalized:0{self.padding}d}"
 
     def normalize_template(self, value: object) -> OMEROAddressTemplateValue:
-        return self.value.normalize_template(self.component_name, value)
+        if isinstance(value, OMEROAddressTemplateField):
+            return value
+        template_field = OMEROAddressTemplateField.from_value(value)
+        if template_field is not None:
+            return template_field
+        return self.normalize(value)
 
     def filename_template_pattern(self) -> str:
-        return self.value.filename_template_pattern(self.component_name)
+        if not self.is_plane_coordinate:
+            return (
+                f"(?P<{self.component_name}>(?:[A-Za-z]+\\d+|"
+                f"{OMEROAddressTemplateField.capture_pattern()}))"
+            )
+        return (
+            f"_{self.prefix}(?P<{self.component_name}>(?:\\d+|"
+            f"{OMEROAddressTemplateField.capture_pattern()}))"
+        )
 
     def filename_template_fragment(self, value: object) -> str:
-        return self.value.filename_template_fragment(self.component_name, value)
+        normalized = self.normalize_template(value)
+        if not self.is_plane_coordinate:
+            return format(normalized)
+        return f"_{self.prefix}{format(normalized, f'0{self.padding}d')}"
 
     def captured_value(self, match: re.Match[str]) -> OMEROAddressValue:
         return self.normalize(match.group(self.component_name))
 
     def zero_based(self, value: object) -> int:
-        return self.value.zero_based(self.component_name, value)
+        if not self.is_plane_coordinate:
+            raise TypeError(f"{self.component_name} is not an OMERO plane coordinate")
+        return cast(int, self.normalize(value)) - 1
 
 @dataclass(frozen=True, slots=True)
 class OMEROWellAddress:

@@ -2,220 +2,151 @@
 
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import ClassVar
 
-from metaclass_registry import AutoRegisterMeta
 from numcodecs import LZ4, Blosc, Zlib, Zstd
 from numcodecs.abc import Codec
 
 from .formats import FileFormat
 
 
+def _no_codec(compression_level: int, shuffle: bool) -> None:
+    return None
+
+
+def _blosc_codec(compression_level: int, shuffle: bool) -> Blosc:
+    return Blosc(cname="lz4", clevel=compression_level, shuffle=shuffle)
+
+
+def _blosc_v3_codec(compression_level: int, shuffle: bool):
+    from zarr.codecs import BloscCodec
+
+    return BloscCodec(
+        cname="lz4",
+        clevel=compression_level,
+        shuffle="shuffle" if shuffle else "noshuffle",
+    )
+
+
+def _zlib_codec(compression_level: int, shuffle: bool) -> Zlib:
+    return Zlib(level=compression_level)
+
+
+def _zlib_v3_codec(compression_level: int, shuffle: bool):
+    """Deflate in the v3 specification is the gzip codec; zlib framing has none."""
+    from zarr.codecs import GzipCodec
+
+    return GzipCodec(level=compression_level)
+
+
+def _lz4_codec(compression_level: int, shuffle: bool) -> LZ4:
+    return LZ4(acceleration=compression_level)
+
+
+def _lz4_v3_codec(compression_level: int, shuffle: bool):
+    """Standalone LZ4 has no v3 specification codec: numcodecs' wrapper, which only
+    numcodecs-aware readers open. Blosc carries LZ4 inside the specification."""
+    from numcodecs.zarr3 import LZ4 as LZ4V3
+
+    return LZ4V3(acceleration=compression_level)
+
+
+def _zstd_codec(compression_level: int, shuffle: bool) -> Zstd:
+    return Zstd(level=compression_level)
+
+
+def _zstd_v3_codec(compression_level: int, shuffle: bool):
+    from zarr.codecs import ZstdCodec
+
+    return ZstdCodec(level=compression_level)
+
+
 class ZarrCompressor(Enum):
     """Compression algorithms supported by :class:`ZarrStorageBackend`."""
 
-    BLOSC = "blosc"
-    ZLIB = "zlib"
-    LZ4 = "lz4"
-    ZSTD = "zstd"
-    NONE = "none"
+    _create_v2: Callable[[int, bool], Codec | None]
+    _create_v3: Callable[[int, bool], object]
 
+    BLOSC = ("blosc", _blosc_codec, _blosc_v3_codec)
+    ZLIB = ("zlib", _zlib_codec, _zlib_v3_codec)
+    LZ4 = ("lz4", _lz4_codec, _lz4_v3_codec)
+    ZSTD = ("zstd", _zstd_codec, _zstd_v3_codec)
+    NONE = ("none", _no_codec, _no_codec)
 
-class ZarrCompressorFactory(ABC, metaclass=AutoRegisterMeta):
-    """Nominal strategy owner for Zarr compressor construction."""
+    def __new__(
+        cls,
+        value: str,
+        create_v2: Callable[[int, bool], Codec | None],
+        create_v3: Callable[[int, bool], object],
+    ):
+        member = object.__new__(cls)
+        member._value_ = value
+        member._create_v2 = create_v2
+        member._create_v3 = create_v3
+        return member
 
-    __registry_key__ = "compressor"
-    __skip_if_no_key__ = True
-    __registry__: ClassVar[dict[ZarrCompressor, type[ZarrCompressorFactory]]] = {}
-
-    compressor: ClassVar[ZarrCompressor | None] = None
-
-    @abstractmethod
-    def create(
-        self,
-        compression_level: int,
-        shuffle: bool = True,
-    ) -> Codec | None:
+    def create(self, compression_level: int, shuffle: bool = True) -> Codec | None:
         """Create the codec for this compressor variant."""
+        return self._create_v2(compression_level, shuffle)
 
-    @abstractmethod
     def create_v3(self, compression_level: int, shuffle: bool = True):
         """This compressor as a Zarr v3 codec: the specification's own codec where it has
         one, so any v3 reader can open the array."""
+        return self._create_v3(compression_level, shuffle)
 
 
-class NoZarrCompressorFactory(ZarrCompressorFactory):
-    """Factory for disabling Zarr compression."""
+class ZarrChunkStrategy(Enum):
+    """Chunking strategies supported by :class:`ZarrStorageBackend`."""
 
-    compressor = ZarrCompressor.NONE
+    is_whole_well: bool
+    is_sharded: bool
 
-    def create(
-        self,
-        compression_level: int,
-        shuffle: bool = True,
-    ) -> None:
-        return None
+    WELL = ("well", True, False)
+    FILE = ("file", False, False)
+    SHARDED = ("sharded", False, True)
 
-    def create_v3(self, compression_level: int, shuffle: bool = True) -> None:
-        return None
+    def __new__(cls, value: str, is_whole_well: bool, is_sharded: bool):
+        member = object.__new__(cls)
+        member._value_ = value
+        member.is_whole_well = is_whole_well
+        member.is_sharded = is_sharded
+        return member
 
-
-class BloscZarrCompressorFactory(ZarrCompressorFactory):
-    """Factory for Blosc-backed Zarr compression."""
-
-    compressor = ZarrCompressor.BLOSC
-
-    def create(
-        self,
-        compression_level: int,
-        shuffle: bool = True,
-    ) -> Blosc:
-        return Blosc(
-            cname="lz4",
-            clevel=compression_level,
-            shuffle=shuffle,
-        )
-
-    def create_v3(self, compression_level: int, shuffle: bool = True):
-        from zarr.codecs import BloscCodec
-
-        return BloscCodec(
-            cname="lz4", clevel=compression_level, shuffle="shuffle" if shuffle else "noshuffle")
-
-
-class ZlibZarrCompressorFactory(ZarrCompressorFactory):
-    """Factory for zlib-backed Zarr compression."""
-
-    compressor = ZarrCompressor.ZLIB
-
-    def create(
-        self,
-        compression_level: int,
-        shuffle: bool = True,
-    ) -> Zlib:
-        return Zlib(level=compression_level)
-
-    def create_v3(self, compression_level: int, shuffle: bool = True):
-        """Deflate in the v3 specification is the gzip codec; zlib framing has none."""
-        from zarr.codecs import GzipCodec
-
-        return GzipCodec(level=compression_level)
-
-
-class Lz4ZarrCompressorFactory(ZarrCompressorFactory):
-    """Factory for LZ4-backed Zarr compression."""
-
-    compressor = ZarrCompressor.LZ4
-
-    def create(
-        self,
-        compression_level: int,
-        shuffle: bool = True,
-    ) -> LZ4:
-        return LZ4(acceleration=compression_level)
-
-    def create_v3(self, compression_level: int, shuffle: bool = True):
-        """Standalone LZ4 has no v3 specification codec: numcodecs' wrapper, which only
-        numcodecs-aware readers open. Blosc carries LZ4 inside the specification."""
-        from numcodecs.zarr3 import LZ4 as LZ4V3
-
-        return LZ4V3(acceleration=compression_level)
-
-
-class ZstdZarrCompressorFactory(ZarrCompressorFactory):
-    """Factory for Zstandard-backed Zarr compression."""
-
-    compressor = ZarrCompressor.ZSTD
-
-    def create(
-        self,
-        compression_level: int,
-        shuffle: bool = True,
-    ) -> Zstd:
-        return Zstd(level=compression_level)
-
-    def create_v3(self, compression_level: int, shuffle: bool = True):
-        from zarr.codecs import ZstdCodec
-
-        return ZstdCodec(level=compression_level)
-
-
-class ZarrLayout(ABC):
-    """How one stored array is laid out: its chunks, its shards, the NGFF format that can
-    describe that, and the form its compressor takes in that format."""
-
-    @abstractmethod
     def chunks(self, shape: tuple[int, ...]) -> tuple[int, ...]:
         """The chunk shape for an array of ``shape`` (leading axes, then ``y, x``)."""
+        if self.is_whole_well:
+            return shape
+        return (1,) * (len(shape) - 2) + shape[-2:]
 
     def shards(self, shape: tuple[int, ...], chunks: tuple[int, ...]) -> tuple[int, ...] | None:
         """The shard shape for an array of ``shape`` stored in ``chunks``, or ``None`` when
         every chunk is its own object."""
+        if self.is_sharded:
+            return tuple(
+                -(-extent // chunk) * chunk
+                for extent, chunk in zip(shape, chunks, strict=True)
+            )
         return None
 
     def output_format(self):
-        """The OME-NGFF format declaration that can describe this layout."""
+        """The OME-NGFF format declaration that can describe this strategy."""
+        if self.is_sharded:
+            from ome_zarr.format import FormatV05
+
+            return FormatV05()
         from ome_zarr.format import FormatV04
 
         return FormatV04()
 
-    def codec_arguments(self, factory: ZarrCompressorFactory, level: int) -> dict[str, object]:
-        """The ``create_array`` compression arguments in this layout's Zarr format."""
-        return {"compressor": factory.create(level, shuffle=True)}
-
-
-class WholeWellLayout(ZarrLayout):
-    """One chunk for the whole well: optimal for batch I/O."""
-
-    def chunks(self, shape: tuple[int, ...]) -> tuple[int, ...]:
-        return shape
-
-
-class PlaneLayout(ZarrLayout):
-    """Each original plane is compressed separately, whatever the leading axes."""
-
-    def chunks(self, shape: tuple[int, ...]) -> tuple[int, ...]:
-        return (1,) * (len(shape) - 2) + shape[-2:]
-
-
-class ShardedPlaneLayout(PlaneLayout):
-    """Each plane its own chunk, all of them inside one shard object per array: plane-level
-    random access with one file per well. Sharding exists only in Zarr v3, so this layout
-    writes OME-NGFF 0.5 with Zarr v3 codecs."""
-
-    def shards(self, shape: tuple[int, ...], chunks: tuple[int, ...]) -> tuple[int, ...]:
-        """One shard holding the whole array: the array's extent rounded up to whole chunks,
-        as a shard must be a multiple of its chunk shape."""
-        return tuple(-(-extent // chunk) * chunk for extent, chunk in zip(shape, chunks, strict=True))
-
-    def output_format(self):
-        from ome_zarr.format import FormatV05
-
-        return FormatV05()
-
-    def codec_arguments(self, factory: ZarrCompressorFactory, level: int) -> dict[str, object]:
-        codec = factory.create_v3(level, shuffle=True)
-        return {"compressors": (codec,) if codec is not None else None}
-
-
-class ZarrChunkStrategy(Enum):
-    """Chunking strategies supported by :class:`ZarrStorageBackend`; each member owns its
-    :class:`ZarrLayout`."""
-
-    WELL = ("well", WholeWellLayout())
-    FILE = ("file", PlaneLayout())
-    SHARDED = ("sharded", ShardedPlaneLayout())
-
-    def __new__(cls, value: str, layout: ZarrLayout):
-        member = object.__new__(cls)
-        member._value_ = value
-        member.layout = layout
-        return member
+    def codec_arguments(self, compressor: ZarrCompressor, level: int) -> dict[str, object]:
+        """The ``create_array`` compression arguments in this strategy's Zarr format."""
+        if self.is_sharded:
+            codec = compressor.create_v3(level, shuffle=True)
+            return {"compressors": (codec,) if codec is not None else None}
+        return {"compressor": compressor.create(level, shuffle=True)}
 
 
 class TiffCompression(Enum):
@@ -366,7 +297,7 @@ class ZarrConfig:
         compressor: Compression algorithm used for stored arrays; select
             :attr:`ZarrCompressor.NONE` to disable compression.
         compression_level: Algorithm-specific compression level passed to the
-            selected compressor factory.
+            selected compressor.
         chunk_strategy: Store each well as one chunk or split its field,
             channel, and Z planes into file-sized chunks.
     """
@@ -374,8 +305,3 @@ class ZarrConfig:
     compressor: ZarrCompressor = ZarrCompressor.ZLIB
     compression_level: int = 3
     chunk_strategy: ZarrChunkStrategy = ZarrChunkStrategy.WELL
-
-    @property
-    def compressor_factory(self) -> ZarrCompressorFactory:
-        """Return the registered factory for the selected compressor."""
-        return ZarrCompressorFactory.__registry__[self.compressor]()

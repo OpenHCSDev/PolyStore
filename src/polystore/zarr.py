@@ -12,7 +12,6 @@ import logging
 import os
 import shutil
 from collections.abc import Iterator, Mapping, Sequence
-from functools import cached_property
 from pathlib import Path
 from typing import Any, Optional
 
@@ -121,20 +120,20 @@ class ZarrStorageBackend(StorageBackend, PicklableBackend):
 
     @property
     def output_format(self):
-        """The NGFF format the configured layout writes; resolved only when a write needs it."""
-        return self.config.chunk_strategy.layout.output_format()
+        """The NGFF format the configured chunk strategy writes; resolved only when a write needs it."""
+        return self.config.chunk_strategy.output_format()
 
     def _array_layout(
         self, shape: tuple[int, ...], chunks: tuple[int, ...] | None = None,
     ) -> dict[str, object]:
-        """The configured layout's chunk, shard and compression arguments for ``shape``;
-        ``chunks`` overrides the layout's own chunk shape."""
-        layout = self.config.chunk_strategy.layout
-        chunks = layout.chunks(shape) if chunks is None else chunks
+        """The configured strategy's chunk, shard and compression arguments for ``shape``;
+        ``chunks`` overrides the strategy's own chunk shape."""
+        strategy = self.config.chunk_strategy
+        chunks = strategy.chunks(shape) if chunks is None else chunks
         return {
             "chunks": chunks,
-            "shards": layout.shards(shape, chunks),
-            **layout.codec_arguments(self.config.compressor_factory, self.config.compression_level),
+            "shards": strategy.shards(shape, chunks),
+            **strategy.codec_arguments(self.config.compressor, self.config.compression_level),
         }
 
     @staticmethod
@@ -235,7 +234,7 @@ class ZarrStorageBackend(StorageBackend, PicklableBackend):
     @property
     def compressor(self) -> Codec | None:
         """Derive the output codec from the current configuration owner."""
-        return self.config.compressor_factory.create(
+        return self.config.compressor.create(
             self.config.compression_level,
             shuffle=True,
         )
@@ -1077,18 +1076,3 @@ class ZarrStorageBackend(StorageBackend, PicklableBackend):
 
         except Exception as e:
             raise StorageResolutionError(f"Failed to stat Zarr key {key}") from e
-
-
-class ZarrSymlink:
-    """
-    Represents a symbolic link in a Zarr store.
-
-    This class is used to represent symbolic links in a Zarr store.
-    It stores the target path of the symlink.
-    """
-
-    def __init__(self, target: str):
-        self.target = target
-
-    def __repr__(self):
-        return f"<ZarrSymlink → {self.target}>"

@@ -239,7 +239,7 @@ def test_streaming_batch_items_accept_per_path_component_metadata() -> None:
         SimpleNamespace(parse_filename=lambda _filename: None)
     )
 
-    prepared_items = prepare_streaming_batch_items(
+    batch_images, _image_ids = prepare_streaming_batch_items(
         backend,
         batch_message_request(
             [object()],
@@ -259,13 +259,13 @@ def test_streaming_batch_items_accept_per_path_component_metadata() -> None:
         )
     )
 
-    assert prepared_items.batch_images[0]["metadata"] == {
+    assert batch_images[0]["metadata"] == {
         "well": "A01",
         "site": 1,
         "channel": 1,
     }
     assert (
-        prepared_items.batch_images[0]["producer_identity"]
+        batch_images[0]["producer_identity"]
         == PRODUCER_IDENTITY.to_payload()
     )
 
@@ -286,7 +286,7 @@ def test_streaming_batch_items_preserve_item_aligned_producer_identities() -> No
         for output_key in ("Stain1", "Stain2")
     )
 
-    prepared_items = prepare_streaming_batch_items(
+    batch_images, _image_ids = prepare_streaming_batch_items(
         backend,
         batch_message_request(
             [object(), object()],
@@ -306,7 +306,7 @@ def test_streaming_batch_items_preserve_item_aligned_producer_identities() -> No
 
     assert tuple(
         item["producer_identity"]["output_key"]
-        for item in prepared_items.batch_images
+        for item in batch_images
     ) == ("Stain1", "Stain2")
 
 

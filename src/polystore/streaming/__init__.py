@@ -15,7 +15,6 @@ _LAZY_EXPORTS: dict[str, str] = {
     "StreamingBuiltBatch": "._streaming_backend",
     "StreamingComponentNamesRequest": "._streaming_backend",
     "StreamingItemPreparationRequest": "._streaming_backend",
-    "StreamingPreparedBatchItems": "._streaming_backend",
     "StreamingSharedMemoryAuthority": "._streaming_backend",
     "build_streaming_batch_message": "._streaming_backend",
     "prepare_streaming_batch_items": "._streaming_backend",

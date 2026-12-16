@@ -144,17 +144,11 @@ class StreamingBatchMessageRequest:
 
 
 @dataclass(frozen=True)
-class StreamingPreparedBatchItems:
-    """Prepared per-item viewer payloads before batch-level metadata is attached."""
+class StreamingBuiltBatch:
+    """Prepared viewer message and per-item transmission bookkeeping."""
 
     batch_images: list[dict[str, ViewerWireValue]]
     image_ids: list[str]
-
-
-@dataclass(frozen=True)
-class StreamingBuiltBatch(StreamingPreparedBatchItems):
-    """Prepared viewer message and per-item transmission bookkeeping."""
-
     message: dict[str, ViewerWireValue]
 
 
@@ -309,7 +303,7 @@ def _collect_component_names_metadata(
 def prepare_streaming_batch_items(
     backend: StreamingBackend,
     request: StreamingBatchMessageRequest,
-) -> StreamingPreparedBatchItems:
+) -> tuple[list[dict[str, ViewerWireValue]], list[str]]:
     """Prepare per-item viewer payloads and transmission bookkeeping."""
     batch_images = []
     image_ids = []
@@ -343,15 +337,12 @@ def prepare_streaming_batch_items(
             ).to_wire_mapping()
         )
 
-    return StreamingPreparedBatchItems(
-        batch_images=batch_images,
-        image_ids=image_ids,
-    )
+    return (batch_images, image_ids)
 
 
 def _resolve_component_metadata_payload(
     request: StreamingBatchMessageRequest,
-    prepared_items: StreamingPreparedBatchItems,
+    batch_images: list[dict[str, ViewerWireValue]],
 ) -> ViewerComponentMetadataPayload:
     """Resolve the component metadata payload for one viewer batch."""
     declared = ViewerComponentMetadataPayload.from_optional_wire_mapping(
@@ -374,7 +365,7 @@ def _resolve_component_metadata_payload(
         component_names_metadata=component_names_metadata,
         component_value_domain=_component_value_domain_wire_payload(
             request.stream_request,
-            prepared_items.batch_images,
+            batch_images,
         ),
     )
 
@@ -387,10 +378,10 @@ def build_streaming_batch_message(
     if len(request.data_list) != len(request.file_paths):
         raise ValueError("data_list and file_paths must have the same length")
 
-    prepared_items = prepare_streaming_batch_items(backend, request)
+    batch_images, image_ids = prepare_streaming_batch_items(backend, request)
     component_metadata_payload = _resolve_component_metadata_payload(
         request,
-        prepared_items,
+        batch_images,
     )
     display_payload = request.stream_request.display_semantics.batch_display_payload(
         ViewerWirePayload.mapping(
@@ -399,7 +390,7 @@ def build_streaming_batch_message(
         )
     )
     message = ViewerBatchMessagePayload.from_parts(
-        images=prepared_items.batch_images,
+        images=batch_images,
         display_payload=display_payload,
         component_metadata=component_metadata_payload,
         timestamp=time.time(),
@@ -410,8 +401,8 @@ def build_streaming_batch_message(
 
     return StreamingBuiltBatch(
         message=message,
-        batch_images=prepared_items.batch_images,
-        image_ids=prepared_items.image_ids,
+        batch_images=batch_images,
+        image_ids=image_ids,
     )
 
 

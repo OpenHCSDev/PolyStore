@@ -29,7 +29,6 @@ from polystore import zarr as zarr_module
 from polystore.config import (
     ZarrChunkStrategy,
     ZarrCompressor,
-    ZarrCompressorFactory,
     ZarrConfig,
 )
 from polystore.disk import DiskBackend
@@ -761,9 +760,6 @@ class TestZarrConfigIntegration:
         assert docstring is not None
         assert all(f"{field.name}:" in docstring for field in fields(ZarrConfig))
 
-    def test_compressor_registry_covers_exactly_the_owning_enum(self):
-        assert set(ZarrCompressorFactory.__registry__) == set(ZarrCompressor)
-
     def test_compression_level_config(self, temp_zarr_dir):
         """Test that compression level config is applied."""
         config = ZarrConfig(compression_level=9)
@@ -790,16 +786,14 @@ class TestZarrConfigIntegration:
         assert backend.compressor is None
 
     @pytest.mark.parametrize("compressor", tuple(ZarrCompressor))
-    def test_every_compressor_has_one_registered_factory(self, compressor):
-        """The owning enum resolves directly through the owning registry."""
-        factory_type = ZarrCompressorFactory.__registry__[compressor]
-        factory = factory_type()
-
-        assert factory.compressor is compressor
+    def test_every_compressor_builds_codecs(self, compressor):
+        """The owning enum builds its v2 and v3 codecs directly."""
         if compressor is ZarrCompressor.NONE:
-            assert factory.create(3) is None
+            assert compressor.create(3) is None
+            assert compressor.create_v3(3) is None
         else:
-            assert factory.create(3) is not None
+            assert compressor.create(3) is not None
+            assert compressor.create_v3(3) is not None
 
     @pytest.mark.parametrize(
         ("strategy", "expected"),
