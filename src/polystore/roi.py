@@ -7,10 +7,10 @@ ROIs can be materialized to multiple backends (disk, streaming, OMERO).
 
 import logging
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields as dataclass_fields
 from enum import Enum
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List, Optional, Tuple, Union
+from typing import Any, ClassVar, Dict, List, Optional, Self, Tuple, Union
 
 import numpy as np
 from metaclass_registry import AutoRegisterMeta
@@ -39,18 +39,12 @@ ROI_TUPLE_METADATA_KEYS = frozenset(
 )
 
 
-@dataclass(frozen=True, slots=True)
-class ROIArchivePath:
-    """Normalized filesystem path for an ImageJ ROI zip archive."""
-
-    path: Path
-
-    @classmethod
-    def from_output_path(cls, output_path: Union[str, Path]) -> "ROIArchivePath":
-        path = Path(output_path)
-        if tuple(path.suffixes[-len(ROI_ZIP_SUFFIXES):]) == ROI_ZIP_SUFFIXES:
-            return cls(path)
-        return cls(path.with_suffix(ROI_ZIP_EXTENSION))
+def roi_archive_path(output_path: Union[str, Path]) -> Path:
+    """Normalize filesystem path for an ImageJ ROI zip archive."""
+    path = Path(output_path)
+    if tuple(path.suffixes[-len(ROI_ZIP_SUFFIXES):]) == ROI_ZIP_SUFFIXES:
+        return path
+    return path.with_suffix(ROI_ZIP_EXTENSION)
 
 
 def roi_zip_metadata_payload(metadata_by_filename: Dict[str, Dict[str, Any]]) -> str:
@@ -201,6 +195,29 @@ class ROI:
         for shape in self.shapes:
             if not isinstance(shape, ROIShape):
                 raise ValueError(f"Shape {shape} must be an ROIShape")
+
+    @classmethod
+    def from_json_dicts(cls, rois_data: List[Dict[str, Any]]) -> List[Self]:
+        """Decode serialized ROI JSON mappings into non-empty ROI records."""
+        required_fields = [field_spec.name for field_spec in dataclass_fields(cls)]
+        rois: List[Self] = []
+        for roi_dict in rois_data:
+            for field_name in required_fields:
+                if field_name not in roi_dict:
+                    raise ValueError(f"Serialized ROI missing required field {field_name!r}.")
+            metadata = roi_dict["metadata"]
+            if not isinstance(metadata, dict):
+                raise TypeError("Serialized ROI 'metadata' must be a mapping.")
+            raw_shapes = roi_dict["shapes"]
+            if not isinstance(raw_shapes, list):
+                raise TypeError("Serialized ROI 'shapes' must be a list.")
+            shapes = [
+                ROIJsonShapeDecoder.for_serialized_shape(shape_dict).decode(shape_dict)
+                for shape_dict in raw_shapes
+            ]
+            if shapes:
+                rois.append(cls(shapes=shapes, metadata=metadata))
+        return rois
 
 
 @dataclass(frozen=True, slots=True)
@@ -420,30 +437,6 @@ class SerializedROIShapeRecord:
         return self.payload[key]
 
 
-@dataclass(frozen=True, slots=True)
-class SerializedROIRecord:
-    """Typed access to one serialized ROI record."""
-
-    payload: Dict[str, Any]
-
-    def metadata(self) -> Dict[str, Any]:
-        value = self.required("metadata")
-        if not isinstance(value, dict):
-            raise TypeError("Serialized ROI 'metadata' must be a mapping.")
-        return value
-
-    def shapes(self) -> Tuple[Dict[str, Any], ...]:
-        value = self.required("shapes")
-        if not isinstance(value, list):
-            raise TypeError("Serialized ROI 'shapes' must be a list.")
-        return tuple(value)
-
-    def required(self, key: str) -> Any:
-        if key not in self.payload:
-            raise ValueError(f"Serialized ROI missing required field {key!r}.")
-        return self.payload[key]
-
-
 class PolygonROIJsonShapeDecoder(ROIJsonShapeDecoder):
     shape_type = ShapeType.POLYGON
 
@@ -519,17 +512,7 @@ def load_rois_from_json(json_path: Path) -> List[ROI]:
     if not isinstance(rois_data, list):
         raise ValueError(f"Invalid ROI JSON format: expected list, got {type(rois_data)}")
 
-    rois = []
-    for roi_dict in rois_data:
-        record = SerializedROIRecord(roi_dict)
-        metadata = record.metadata()
-        shapes = []
-        for shape_dict in record.shapes():
-            decoder = ROIJsonShapeDecoder.for_serialized_shape(shape_dict)
-            shapes.append(decoder.decode(shape_dict))
-
-        if shapes:
-            rois.append(ROI(shapes=shapes, metadata=metadata))
+    rois = ROI.from_json_dicts(rois_data)
 
     logger.info(f"Loaded {len(rois)} ROIs from {json_path}")
     return rois

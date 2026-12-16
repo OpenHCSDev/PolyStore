@@ -5,11 +5,9 @@ from dataclasses import dataclass
 from napari.layers import Image, Layer
 from zmqruntime.viewer_protocol import ViewerNativeImageIntensityPresentation
 
-from polystore.streaming.receivers.core.image_presentation import NativeImageIntensityPresentationABC
-
 
 @dataclass(frozen=True, slots=True)
-class NapariNativeImageIntensityPresentation(NativeImageIntensityPresentationABC):
+class NapariNativeImageIntensityPresentation:
     """Napari Image public properties are the only presentation authority."""
 
     layer: Image
@@ -19,7 +17,7 @@ class NapariNativeImageIntensityPresentation(NativeImageIntensityPresentationABC
             raise TypeError("Native image intensity presentation requires a Napari Image.")
 
     @classmethod
-    def for_layer(cls, layer: Layer | None) -> NativeImageIntensityPresentationABC | None:
+    def for_layer(cls, layer: Layer | None) -> "NapariNativeImageIntensityPresentation | None":
         return cls(layer) if isinstance(layer, Image) else None
 
     def snapshot(self) -> ViewerNativeImageIntensityPresentation:

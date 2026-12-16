@@ -44,7 +44,6 @@ from ..zmq_config import POLYSTORE_ZMQ_CONFIG
 from .viewer_transport import (
     ViewerSourceHandlerABC,
     ViewerStreamBackendKwargs,
-    ViewerStreamBatchItemInput,
     ViewerStreamBatchItemSource,
     ViewerStreamItemPayload,
     ViewerStreamRequest,
@@ -65,99 +64,49 @@ ViewerDisplayPayloadExtraValues: TypeAlias = Mapping[
 STREAMING_TRANSPORT_DEFAULTS = ViewerTransportDefaults()
 
 
-@dataclass(frozen=True)
-class ViewerDisplayPayloadExtra:
-    """Nominal viewer-specific display payload extension."""
-
-    values: ViewerDisplayPayloadExtraValues = field(default_factory=lambda: MappingProxyType({}))
-
-    @classmethod
-    def from_mapping(
-        cls,
-        values: ViewerDisplayPayloadExtraValues,
-    ) -> ViewerDisplayPayloadExtra:
-        return cls(values)
-
-    def to_wire_mapping(self) -> dict[str, ViewerWireValue]:
-        return ViewerWirePayload.mapping(
-            self.values,
-            context="viewer display payload extra",
-        )
+def _normalize_component_domain_value(value: ViewerWireValue) -> ComponentValue:
+    """Normalize a viewer wire value for a batch-level component domain."""
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    if isinstance(value, tuple):
+        return value
+    if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
+        return tuple(value)
+    raise TypeError(
+        "Streaming component values must be JSON scalar or tuple-like, "
+        f"got {type(value).__name__}."
+    )
 
 
-@dataclass(frozen=True)
-class StreamingComponentDomainValue:
-    """Viewer component value normalized for a batch-level domain."""
-
-    value: ComponentValue
-
-    @classmethod
-    def from_wire(
-        cls,
-        value: ViewerWireValue,
-    ) -> StreamingComponentDomainValue:
-        if isinstance(value, (str, int, float, bool)) or value is None:
-            return cls(value)
-        if isinstance(value, tuple):
-            return cls(value)
-        if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
-            return cls(tuple(value))
-        raise TypeError(
-            "Streaming component values must be JSON scalar or tuple-like, "
-            f"got {type(value).__name__}."
-        )
-
-
-@dataclass(frozen=True)
-class StreamingBatchImageMetadata:
-    """Validated metadata carried by one prepared viewer batch item."""
-
-    values: ViewerWireMapping
-
-    @classmethod
-    def from_image_payload(
-        cls,
-        image_payload: ViewerWireMapping,
-    ) -> StreamingBatchImageMetadata:
-        metadata = image_payload[ViewerBatchItemWireField.METADATA.value]
-        if not isinstance(metadata, Mapping):
-            raise TypeError(
-                f"Streaming batch item metadata must be a mapping, got {type(metadata).__name__}."
-            )
-        return cls(
-            ViewerWirePayload.mapping(
-                metadata,
-                context="streaming batch item metadata",
-            )
-        )
-
-    def component_value(self, component: str) -> ComponentValue | None:
-        if component not in self.values:
-            return None
-        return StreamingComponentDomainValue.from_wire(self.values[component]).value
-
-
-class StreamingComponentValueDomainAuthority:
+def _component_value_domain_wire_payload(
+    stream_request: ViewerStreamRequest,
+    batch_images: Sequence[ViewerWireMapping],
+) -> dict[str, ViewerWireValue]:
     """Build batch-level component value domains from stream item metadata."""
-
-    @staticmethod
-    def wire_payload(
-        stream_request: ViewerStreamRequest,
-        batch_images: Sequence[ViewerWireMapping],
-    ) -> dict[str, ViewerWireValue]:
-        component_order = stream_request.display_semantics.component_order
-        values_by_component: dict[str, list[ComponentValue]] = {
-            component: [] for component in component_order
-        }
-        for image_payload in batch_images:
-            metadata = StreamingBatchImageMetadata.from_image_payload(image_payload)
-            for component in component_order:
-                value = metadata.component_value(component)
-                if value is None:
-                    continue
-                if value not in values_by_component[component]:
-                    values_by_component[component].append(value)
-        return {component: values for component, values in values_by_component.items() if values}
+    component_order = stream_request.display_semantics.component_order
+    values_by_component: dict[str, list[ComponentValue]] = {
+        component: [] for component in component_order
+    }
+    for image_payload in batch_images:
+        raw_metadata = image_payload[ViewerBatchItemWireField.METADATA.value]
+        if not isinstance(raw_metadata, Mapping):
+            raise TypeError(
+                "Streaming batch item metadata must be a mapping, "
+                f"got {type(raw_metadata).__name__}."
+            )
+        metadata = ViewerWirePayload.mapping(
+            raw_metadata,
+            context="streaming batch item metadata",
+        )
+        for component in component_order:
+            if component not in metadata:
+                continue
+            value = _normalize_component_domain_value(metadata[component])
+            if value is None:
+                continue
+            if value not in values_by_component[component]:
+                values_by_component[component].append(value)
+    return {component: values for component, values in values_by_component.items() if values}
 
 
 @dataclass(frozen=True)
@@ -191,8 +140,8 @@ class StreamingBatchMessageRequest:
     stream_request: ViewerStreamRequest
     component_names_request: StreamingComponentNamesRequest
     return_route: AckReturnRoute = field(kw_only=True)
-    display_payload_extra: ViewerDisplayPayloadExtra = field(
-        default_factory=ViewerDisplayPayloadExtra
+    display_payload_extra: ViewerDisplayPayloadExtraValues = field(
+        default_factory=lambda: MappingProxyType({})
     )
 
 
@@ -275,30 +224,12 @@ class StreamingSharedMemoryBlock:
     payload: StreamingSharedMemoryPayload
 
 
-@dataclass(frozen=True)
-class StreamingSharedMemoryName:
-    """Unique shared-memory name for one viewer transfer block."""
-
-    value: str
-
-    @classmethod
-    def unique(
-        cls,
-        shm_prefix: str,
-    ) -> StreamingSharedMemoryName:
-        return cls(f"{shm_prefix}{uuid.uuid4().hex[:12]}")
-
-
-class StreamingPayloadMemoryAuthority:
-    """Memory conversion authority for streamable image payloads."""
-
-    @staticmethod
-    def to_numpy(data: StreamablePayload) -> np.ndarray:
-        if isinstance(data, np.ndarray):
-            return data
-        if isinstance(data, (list, tuple)):
-            return np.asarray(data)
-        return storage_numpy_array(data)
+def _streamable_payload_to_numpy(data: StreamablePayload) -> np.ndarray:
+    if isinstance(data, np.ndarray):
+        return data
+    if isinstance(data, (list, tuple)):
+        return np.asarray(data)
+    return storage_numpy_array(data)
 
 
 class StreamingSharedMemoryAuthority:
@@ -331,8 +262,8 @@ class StreamingSharedMemoryAuthority:
         cls,
         request: StreamingSharedMemoryRequest,
     ) -> StreamingSharedMemoryBlock:
-        np_data = StreamingPayloadMemoryAuthority.to_numpy(request.data)
-        shm_name = StreamingSharedMemoryName.unique(request.shm_prefix).value
+        np_data = _streamable_payload_to_numpy(request.data)
+        shm_name = f"{request.shm_prefix}{uuid.uuid4().hex[:12]}"
         shm = shared_memory.SharedMemory(
             create=True,
             size=max(1, np_data.nbytes),
@@ -353,194 +284,158 @@ class StreamingSharedMemoryAuthority:
         )
 
 
-class StreamingDataTypeAuthority:
+def detect_streaming_data_type(
+    data: StreamablePayload,
+    item_path: StreamingItemPath,
+) -> StreamingDataType:
     """Detect the viewer payload kind for one streamed object."""
+    is_sequence = isinstance(data, Sequence) and not isinstance(
+        data,
+        (str, bytes, np.ndarray),
+    )
+    is_roi = is_sequence and len(data) > 0 and isinstance(data[0], ROI)
+    is_empty_roi = is_sequence and len(data) == 0 and item_path.is_roi_archive
 
-    @staticmethod
-    def detect(
-        data: StreamablePayload,
-        item_path: StreamingItemPath,
-    ) -> StreamingDataType:
-        is_sequence = isinstance(data, Sequence) and not isinstance(
-            data,
-            (str, bytes, np.ndarray),
-        )
-        is_roi = is_sequence and len(data) > 0 and isinstance(data[0], ROI)
-        is_empty_roi = is_sequence and len(data) == 0 and item_path.is_roi_archive
+    if not is_roi and not is_empty_roi:
+        return StreamingDataType.IMAGE
 
-        if not is_roi and not is_empty_roi:
-            return StreamingDataType.IMAGE
-
-        return ROIShapeNapariPayloadConverter.streaming_data_type_for_rois(data)
+    return ROIShapeNapariPayloadConverter.streaming_data_type_for_rois(data)
 
 
-class StreamingComponentNamesMetadataCollector:
+def _collect_component_names_metadata(
+    dataset_root: FilePath,
+    source_handler: ViewerSourceHandlerABC,
+    request: StreamingComponentNamesRequest,
+) -> dict[str, ViewerWireValue]:
     """Collect viewer component-label metadata for one batch."""
+    component_names_metadata = {}
 
-    @staticmethod
-    def collect(
-        dataset_root: FilePath | None,
-        source_handler: ViewerSourceHandlerABC,
-        request: StreamingComponentNamesRequest,
-    ) -> dict[str, ViewerWireValue]:
-        component_names_metadata = {}
-
-        if dataset_root is None:
-            if request.verbose and request.log_prefix:
-                logger.warning("%s: No dataset_root in kwargs", request.log_prefix)
-            return component_names_metadata
-
-        for component_name in request.component_names:
-            metadata = source_handler.metadata_handler.at(dataset_root).get_component_values(
+    for component_name in request.component_names:
+        metadata = source_handler.metadata_handler.at(dataset_root).get_component_values(
+            component_name,
+        )
+        if request.verbose and request.log_prefix:
+            logger.info(
+                "%s: Got %s metadata: %s",
+                request.log_prefix,
                 component_name,
+                metadata,
             )
-            if request.verbose and request.log_prefix:
-                logger.info(
-                    "%s: Got %s metadata: %s",
-                    request.log_prefix,
-                    component_name,
-                    metadata,
-                )
-            if metadata:
-                component_names_metadata[component_name] = metadata
+        if metadata:
+            component_names_metadata[component_name] = metadata
 
-        return component_names_metadata
+    return component_names_metadata
 
 
-class StreamingDisplayPayloadBuilder:
-    """Build the shared viewer display-config payload."""
-
-    @staticmethod
-    def build(
-        stream_request: ViewerStreamRequest,
-        display_payload_extra: ViewerDisplayPayloadExtra,
-    ):
-        return stream_request.display_semantics.batch_display_payload(
-            display_payload_extra.to_wire_mapping()
-        )
-
-
-class StreamingBatchItemPreparationAuthority:
+def prepare_streaming_batch_items(
+    backend: StreamingBackend,
+    request: StreamingBatchMessageRequest,
+) -> StreamingPreparedBatchItems:
     """Prepare per-item viewer payloads and transmission bookkeeping."""
+    batch_images = []
+    image_ids = []
 
-    @staticmethod
-    def prepare(
-        backend: StreamingBackend,
-        request: StreamingBatchMessageRequest,
-    ) -> StreamingPreparedBatchItems:
-        batch_images = []
-        image_ids = []
+    for index, (data, file_path) in enumerate(
+        zip(request.data_list, request.file_paths, strict=False)
+    ):
+        item_path = StreamingItemPath(file_path)
+        image_id = str(uuid.uuid4())
+        image_ids.append(image_id)
 
-        for index, (data, file_path) in enumerate(
-            zip(request.data_list, request.file_paths, strict=False)
-        ):
-            item_path = StreamingItemPath(file_path)
-            image_id = str(uuid.uuid4())
-            image_ids.append(image_id)
+        streaming_data_type = detect_streaming_data_type(data, item_path)
+        item_payload = backend._prepare_batch_item(
+            StreamingItemPreparationRequest(
+                data=data,
+                item_path=item_path,
+                streaming_data_type=streaming_data_type,
+            )
+        )
+        routed_payload = dict(item_payload.item_payload)
+        routed_payload.update(ImageTransferIdentity(image_id, request.return_route).to_dict())
 
-            streaming_data_type = StreamingDataTypeAuthority.detect(data, item_path)
-            item_payload = backend._prepare_batch_item(
-                StreamingItemPreparationRequest(
-                    data=data,
-                    item_path=item_path,
-                    streaming_data_type=streaming_data_type,
+        batch_images.append(
+            request.stream_request.producer.batch_item_payload(
+                ViewerStreamBatchItemSource.from_stream_item(
+                    stream_source=request.stream_request.source,
+                    item_payload=routed_payload,
+                    streaming_data_type=item_payload.streaming_data_type,
+                    file_path=item_path.value,
+                    index=index,
+                    image_id=image_id,
                 )
-            )
-            routed_payload = dict(item_payload.item_payload)
-            routed_payload.update(ImageTransferIdentity(image_id, request.return_route).to_dict())
-
-            batch_images.append(
-                request.stream_request.producer.batch_item_payload(
-                    ViewerStreamBatchItemSource.from_input(
-                        ViewerStreamBatchItemInput(
-                            stream_source=request.stream_request.source,
-                            item_payload=routed_payload,
-                            streaming_data_type=item_payload.streaming_data_type,
-                            file_path=item_path.value,
-                            index=index,
-                            image_id=image_id,
-                        )
-                    )
-                ).to_wire_mapping()
-            )
-
-        return StreamingPreparedBatchItems(
-            batch_images=batch_images,
-            image_ids=image_ids,
+            ).to_wire_mapping()
         )
 
+    return StreamingPreparedBatchItems(
+        batch_images=batch_images,
+        image_ids=image_ids,
+    )
 
-class StreamingComponentMetadataPayloadAuthority:
+
+def _resolve_component_metadata_payload(
+    request: StreamingBatchMessageRequest,
+    prepared_items: StreamingPreparedBatchItems,
+) -> ViewerComponentMetadataPayload:
     """Resolve the component metadata payload for one viewer batch."""
-
-    @staticmethod
-    def payload(
-        request: StreamingBatchMessageRequest,
-        prepared_items: StreamingPreparedBatchItems,
-    ) -> ViewerComponentMetadataPayload:
-        declared = ViewerComponentMetadataPayload.from_optional_wire_mapping(
-            request.stream_request.message_extra_payload()
+    declared = ViewerComponentMetadataPayload.from_optional_wire_mapping(
+        request.stream_request.message_extra_payload()
+    )
+    if declared is not None:
+        return declared
+    dataset_root = request.stream_request.source.identity.dataset_root
+    if dataset_root is None:
+        if request.component_names_request.verbose and request.component_names_request.log_prefix:
+            logger.warning("%s: No dataset_root in kwargs", request.component_names_request.log_prefix)
+        component_names_metadata: dict[str, ViewerWireValue] = {}
+    else:
+        component_names_metadata = _collect_component_names_metadata(
+            dataset_root,
+            request.stream_request.source.identity.source_handler,
+            request.component_names_request,
         )
-        if declared is not None:
-            return declared
-        return ViewerComponentMetadataPayload(
-            component_names_metadata=(
-                StreamingComponentNamesMetadataCollector.collect(
-                    request.stream_request.source.identity.dataset_root,
-                    request.stream_request.source.identity.source_handler,
-                    request.component_names_request,
-                )
-            ),
-            component_value_domain=(
-                StreamingComponentValueDomainAuthority.wire_payload(
-                    request.stream_request,
-                    prepared_items.batch_images,
-                )
-            ),
-        )
-
-
-class StreamingBatchMessageBuilder:
-    """Build complete viewer batch messages from prepared items."""
-
-    @classmethod
-    def build(
-        cls,
-        backend: StreamingBackend,
-        request: StreamingBatchMessageRequest,
-    ) -> StreamingBuiltBatch:
-        if len(request.data_list) != len(request.file_paths):
-            raise ValueError("data_list and file_paths must have the same length")
-
-        prepared_items = StreamingBatchItemPreparationAuthority.prepare(
-            backend,
-            request,
-        )
-
-        component_metadata_payload = StreamingComponentMetadataPayloadAuthority.payload(
-            request,
-            prepared_items,
-        )
-
-        display_payload = StreamingDisplayPayloadBuilder.build(
+    return ViewerComponentMetadataPayload(
+        component_names_metadata=component_names_metadata,
+        component_value_domain=_component_value_domain_wire_payload(
             request.stream_request,
-            request.display_payload_extra,
-        )
-        message = ViewerBatchMessagePayload.from_parts(
-            images=prepared_items.batch_images,
-            display_payload=display_payload,
-            component_metadata=component_metadata_payload,
-            timestamp=time.time(),
-            extra=ViewerComponentMetadataPayload.strip_component_metadata(
-                backend.message_extra(request.stream_request)
-            ),
-        ).to_wire_mapping()
+            prepared_items.batch_images,
+        ),
+    )
 
-        return StreamingBuiltBatch(
-            message=message,
-            batch_images=prepared_items.batch_images,
-            image_ids=prepared_items.image_ids,
+
+def build_streaming_batch_message(
+    backend: StreamingBackend,
+    request: StreamingBatchMessageRequest,
+) -> StreamingBuiltBatch:
+    """Build complete viewer batch messages from prepared items."""
+    if len(request.data_list) != len(request.file_paths):
+        raise ValueError("data_list and file_paths must have the same length")
+
+    prepared_items = prepare_streaming_batch_items(backend, request)
+    component_metadata_payload = _resolve_component_metadata_payload(
+        request,
+        prepared_items,
+    )
+    display_payload = request.stream_request.display_semantics.batch_display_payload(
+        ViewerWirePayload.mapping(
+            request.display_payload_extra,
+            context="viewer display payload extra",
         )
+    )
+    message = ViewerBatchMessagePayload.from_parts(
+        images=prepared_items.batch_images,
+        display_payload=display_payload,
+        component_metadata=component_metadata_payload,
+        timestamp=time.time(),
+        extra=ViewerComponentMetadataPayload.strip_component_metadata(
+            backend.message_extra(request.stream_request)
+        ),
+    ).to_wire_mapping()
+
+    return StreamingBuiltBatch(
+        message=message,
+        batch_images=prepared_items.batch_images,
+        image_ids=prepared_items.image_ids,
+    )
 
 
 class StreamingBackend(DataSink):
@@ -585,7 +480,7 @@ class StreamingBackend(DataSink):
 
         return (
             super().accepts_payload(data, identifier)
-            and StreamingPayloadMemoryAuthority.to_numpy(data).size > 0
+            and _streamable_payload_to_numpy(data).size > 0
         )
 
     @property
@@ -693,9 +588,10 @@ class StreamingBackend(DataSink):
     def display_payload_extra(
         self,
         stream_request: ViewerStreamRequest,
-    ) -> ViewerDisplayPayloadExtra:
-        return ViewerDisplayPayloadExtra.from_mapping(
-            stream_request.display_config.display_payload_extra()
+    ) -> dict[str, ViewerWireValue]:
+        return ViewerWirePayload.mapping(
+            stream_request.display_config.display_payload_extra(),
+            context="viewer display payload extra",
         )
 
     def message_extra(
@@ -739,7 +635,7 @@ class StreamingBackend(DataSink):
             transport_mode=transport_endpoint.transport_mode,
             config=transport_config,
         )
-        built_batch = StreamingBatchMessageBuilder.build(
+        built_batch = build_streaming_batch_message(
             self,
             StreamingBatchMessageRequest(
                 data_list=data_list,

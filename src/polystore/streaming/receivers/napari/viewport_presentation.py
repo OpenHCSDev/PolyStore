@@ -5,19 +5,15 @@ from dataclasses import dataclass
 from napari.components import ViewerModel
 from zmqruntime.viewer_protocol import ViewerNativeViewportPresentation
 
-from polystore.streaming.receivers.core.viewport_presentation import (
-    NativeViewportPresentationABC,
-)
-
 
 @dataclass(frozen=True, slots=True)
-class NapariNativeViewportPresentation(NativeViewportPresentationABC):
+class NapariNativeViewportPresentation:
     """The viewer's public Camera is the sole presentation authority."""
 
     viewer: ViewerModel
 
     @classmethod
-    def for_viewer(cls, viewer: ViewerModel | None) -> NativeViewportPresentationABC | None:
+    def for_viewer(cls, viewer: ViewerModel | None) -> "NapariNativeViewportPresentation | None":
         if isinstance(viewer, ViewerModel) and viewer.dims.ndisplay == 2:
             return cls(viewer)
         return None

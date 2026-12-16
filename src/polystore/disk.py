@@ -71,19 +71,11 @@ class DiskFileFormatRegistration:
     reader: Callable
 
 
-@dataclass(frozen=True, slots=True)
-class DiskGlobPattern:
-    """Nominal glob pattern used by disk file listing."""
-
-    value: str
-
-    @classmethod
-    def from_optional(cls, pattern: str | None) -> "DiskGlobPattern":
-        if pattern is None:
-            return cls("*")
-        if pattern == "":
-            raise ValueError("Disk file listing pattern cannot be empty.")
-        return cls(pattern)
+def _resolve_disk_glob_pattern(pattern: str | None) -> str:
+    """Resolve an optional disk listing glob pattern."""
+    if pattern == "":
+        raise ValueError("Disk file listing pattern cannot be empty.")
+    return pattern or "*"
 
 
 class DiskStorageBackend(StorageBackend):
@@ -501,7 +493,7 @@ class DiskStorageBackend(StorageBackend):
             # Use breadth-first traversal to prioritize shallower files
             files = self._list_files_breadth_first(disk_directory, pattern)
         else:
-            glob_pattern = DiskGlobPattern.from_optional(pattern).value
+            glob_pattern = _resolve_disk_glob_pattern(pattern)
             # Include both regular files and symlinks (even broken ones)
             files = [p for p in disk_directory.glob(glob_pattern) if p.is_file() or p.is_symlink()]
 
@@ -832,14 +824,14 @@ class DiskStorageBackend(StorageBackend):
         """
         import zipfile
 
-        from .roi import (
+        from polystore.roi import (
             ROI_ZIP_METADATA_MEMBER,
-            ROIArchivePath,
+            roi_archive_path,
             roi_zip_metadata_payload,
         )
         from .roi_converters import FijiROIConverter
 
-        output_path = ROIArchivePath.from_output_path(output_path).path
+        output_path = roi_archive_path(output_path)
 
         # Ensure output directory exists
         output_path.parent.mkdir(parents=True, exist_ok=True)

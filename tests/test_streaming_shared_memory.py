@@ -8,9 +8,9 @@ from polystore.streaming import (
     _streaming_backend,
 )
 from polystore.streaming._streaming_backend import (
-    StreamingDataTypeAuthority,
     StreamingItemPath,
     StreamingSharedMemoryRequest,
+    detect_streaming_data_type,
 )
 from polystore.streaming_constants import StreamingDataType
 
@@ -141,7 +141,7 @@ def test_sender_allocates_transport_storage_for_empty_array(monkeypatch) -> None
 
 
 def test_empty_roi_archive_retains_vector_payload_semantics() -> None:
-    assert StreamingDataTypeAuthority.detect(
+    assert detect_streaming_data_type(
         [],
         StreamingItemPath("empty.graph.roi.zip"),
     ) is StreamingDataType.SHAPES

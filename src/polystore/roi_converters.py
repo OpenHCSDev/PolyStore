@@ -392,22 +392,18 @@ class MaskImageJROIShapeConverter(ImageJROIShapeConverter):
         )
 
 
-class NapariROIConverter:
-    """Convert ROI objects to Napari shapes format."""
-
-    @staticmethod
-    def rois_to_shapes(rois: List[ROI]) -> List[Dict[str, Any]]:
-        """Convert ROI objects to Napari shapes data."""
-        shapes_data = []
-        for roi in rois:
-            for shape in roi.shapes:
-                shapes_data.extend(
-                    ROIShapeNapariPayloadConverter.for_shape(shape).shape_payloads(
-                        shape,
-                        roi.metadata,
-                    )
+def rois_to_napari_shapes(rois: List[ROI]) -> List[Dict[str, Any]]:
+    """Convert ROI objects to Napari shapes data."""
+    shapes_data = []
+    for roi in rois:
+        for shape in roi.shapes:
+            shapes_data.extend(
+                ROIShapeNapariPayloadConverter.for_shape(shape).shape_payloads(
+                    shape,
+                    roi.metadata,
                 )
-        return shapes_data
+            )
+    return shapes_data
 
 
 class FijiROIConverter:

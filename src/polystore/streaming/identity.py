@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from enum import Enum
 from typing import ClassVar, Mapping, Sequence, TypeAlias
 
@@ -25,27 +25,6 @@ class FixedStreamProducerIdentityKind(str, Enum):
 
     MANUAL = StreamProducerOrigin.MANUAL.value
     DIRECT = StreamProducerOrigin.DIRECT.value
-
-
-class StreamProducerIdentityPayload(dict[str, StreamProducerPayloadValue]):
-    """Wire payload for one stream producer identity."""
-
-    @classmethod
-    def from_identity(
-        cls,
-        identity: "StreamProducerIdentity",
-    ) -> "StreamProducerIdentityPayload":
-        return cls(
-            origin=identity.origin,
-            output_kind=identity.output_kind,
-            output_key=identity.output_key,
-            projection_key=identity.projection_key,
-            step_name=identity.step_name,
-            pipeline_position=identity.pipeline_position,
-            step_scope_id=identity.step_scope_id,
-            invocation_key=identity.invocation_key,
-            artifact_kind=identity.artifact_kind,
-        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,8 +103,8 @@ class StreamProducerIdentity:
             artifact_kind=_optional_payload_str(payload, "artifact_kind"),
         )
 
-    def to_payload(self) -> StreamProducerIdentityPayload:
-        return StreamProducerIdentityPayload.from_identity(self)
+    def to_payload(self) -> dict[str, StreamProducerPayloadValue]:
+        return asdict(self)
 
     def matches_declaration(self, declaration: StreamProducerIdentity) -> bool:
         """Return whether this observed identity satisfies a declaration.

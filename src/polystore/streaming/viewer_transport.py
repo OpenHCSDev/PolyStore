@@ -368,16 +368,6 @@ class ViewerStreamItemPayload:
 
 
 @dataclass(frozen=True)
-class ViewerStreamBatchItemInput(ViewerStreamItemPayload):
-    """Nominal input for constructing one viewer batch item source."""
-
-    stream_source: "ViewerStreamSource"
-    file_path: str | Path
-    index: int
-    image_id: str
-
-
-@dataclass(frozen=True)
 class ViewerStreamBatchItemSource(ViewerStreamItemPayload):
     """Declared source payload for one viewer batch item."""
 
@@ -397,20 +387,26 @@ class ViewerStreamBatchItemSource(ViewerStreamItemPayload):
         return {**self.item_payload, **self.item_fields}
 
     @classmethod
-    def from_input(
+    def from_stream_item(
         cls,
-        source_input: ViewerStreamBatchItemInput,
-    ) -> "ViewerStreamBatchItemSource":
+        *,
+        stream_source: ViewerStreamSource,
+        item_payload: ViewerWireMapping,
+        streaming_data_type: StreamingDataType,
+        file_path: str | Path,
+        index: int,
+        image_id: str,
+    ) -> ViewerStreamBatchItemSource:
         return cls(
-            item_payload=source_input.item_payload,
-            streaming_data_type=source_input.streaming_data_type,
-            index=source_input.index,
-            metadata=source_input.stream_source.metadata.component_metadata_for_item(
-                source_input.file_path,
-                source_input.index,
+            item_payload=item_payload,
+            streaming_data_type=streaming_data_type,
+            index=index,
+            metadata=stream_source.metadata.component_metadata_for_item(
+                file_path,
+                index,
             ),
-            image_id=source_input.image_id,
-            item_fields=source_input.stream_source.item_fields,
+            image_id=image_id,
+            item_fields=stream_source.item_fields,
         )
 
 
@@ -477,7 +473,12 @@ class ViewerStreamMessageContext:
     images_dir: str | None = None
 
     def message_extra_payload(self) -> dict[str, ViewerWireValue]:
-        return ViewerMessageExtraAuthority.payload(self.message_extra)
+        if self.message_extra is None:
+            return {}
+        return ViewerWirePayload.mapping(
+            self.message_extra,
+            context="viewer message extra",
+        )
 
     def message_extra_payload_with_images_dir(self) -> dict[str, ViewerWireValue]:
         payload = self.message_extra_payload()
@@ -595,18 +596,3 @@ class ViewerStreamBackendKwargs:
             ),
         )
         return type(self)(replace(stream_request, source=source))
-
-
-class ViewerMessageExtraAuthority:
-    """Formal boundary for absent caller-supplied viewer message extras."""
-
-    @staticmethod
-    def payload(
-        message_extra: Mapping[str, ViewerWireValue] | None,
-    ) -> dict[str, ViewerWireValue]:
-        if message_extra is None:
-            return {}
-        return ViewerWirePayload.mapping(
-            message_extra,
-            context="viewer message extra",
-        )
