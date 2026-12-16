@@ -9,6 +9,7 @@ import logging
 from collections.abc import Callable
 
 from .base import BackendBase, DataSink
+from polystore.constants import Backend
 
 logger = logging.getLogger(__name__)
 
@@ -34,9 +35,7 @@ def get_backend_instance(backend_type: str) -> DataSink:
         KeyError: If backend type not registered
         RuntimeError: If backend instantiation fails
     """
-    if hasattr(backend_type, "value"):
-        backend_type = backend_type.value
-    backend_type = str(backend_type).lower()
+    backend_type = Backend.normalize_name(backend_type)
 
     # Return cached instance if available
     if backend_type in _backend_instances:
@@ -124,19 +123,11 @@ def cleanup_backend_connections(*, include_process_resources: bool = False) -> N
     cleanup is explicitly requested.
     """
     for backend_type, instance in _backend_instances.items():
-        # Use targeted cleanup for napari streaming to preserve window
-        if hasattr(instance, "cleanup_connections"):
-            try:
-                instance.cleanup_connections()
-                logger.debug(f"Cleaned up connections for backend '{backend_type}'")
-            except Exception as e:
-                logger.warning(f"Failed to cleanup connections for backend '{backend_type}': {e}")
-        elif hasattr(instance, "cleanup") and backend_type != "napari_stream":
-            try:
-                instance.cleanup()
-                logger.debug(f"Cleaned up backend '{backend_type}'")
-            except Exception as e:
-                logger.warning(f"Failed to cleanup backend '{backend_type}': {e}")
+        try:
+            instance.cleanup_connections()
+            logger.debug(f"Cleaned up connections for backend '{backend_type}'")
+        except Exception as e:
+            logger.warning(f"Failed to cleanup connections for backend '{backend_type}': {e}")
 
     if include_process_resources:
         _cleanup_registered_process_resources()
@@ -155,12 +146,11 @@ def cleanup_all_backends() -> None:
     Use cleanup_backend_connections() for test cleanup to preserve napari window.
     """
     for backend_type, instance in _backend_instances.items():
-        if hasattr(instance, "cleanup"):
-            try:
-                instance.cleanup()
-                logger.debug(f"Cleaned up backend '{backend_type}'")
-            except Exception as e:
-                logger.warning(f"Failed to cleanup backend '{backend_type}': {e}")
+        try:
+            instance.cleanup()
+            logger.debug(f"Cleaned up backend '{backend_type}'")
+        except Exception as e:
+            logger.warning(f"Failed to cleanup backend '{backend_type}': {e}")
 
     try:
         _cleanup_registered_process_resources()

@@ -223,6 +223,11 @@ class ROIShape(ABC, metaclass=AutoRegisterMeta):
     def to_imagej_roi(self, name: str) -> Any:
         """Return a roifile ImagejRoi for this ROI shape."""
 
+    def to_omero_shape(self, omero_model: Any, rstring: Any, rdouble: Any) -> Any | None:
+        """Return an OMERO model shape for this ROI shape, or None when unsupported."""
+        del omero_model, rstring, rdouble
+        return None
+
 
 @dataclass(frozen=True)
 class PolygonShape(ROIShape):
@@ -285,6 +290,12 @@ class PolygonShape(ROIShape):
         imagej_roi.name = name
         return imagej_roi
 
+    def to_omero_shape(self, omero_model: Any, rstring: Any, rdouble: Any) -> Any:
+        del rdouble
+        polygon = omero_model.PolygonI()
+        polygon.setPoints(rstring(" ".join(f"{x},{y}" for y, x in self.coordinates)))
+        return polygon
+
 
 @dataclass(frozen=True)
 class PolylineShape(ROIShape):
@@ -314,6 +325,12 @@ class PolylineShape(ROIShape):
         imagej_roi.roitype = ROI_TYPE.POLYLINE
         imagej_roi.name = name
         return imagej_roi
+
+    def to_omero_shape(self, omero_model: Any, rstring: Any, rdouble: Any) -> Any:
+        del rdouble
+        polyline = omero_model.PolylineI()
+        polyline.setPoints(rstring(" ".join(f"{x},{y}" for y, x in self.coordinates)))
+        return polyline
 
 
 @dataclass(frozen=True)
@@ -394,6 +411,13 @@ class PointShape(ROIShape):
         imagej_roi.name = name
         return imagej_roi
 
+    def to_omero_shape(self, omero_model: Any, rstring: Any, rdouble: Any) -> Any:
+        del rstring
+        point = omero_model.PointI()
+        point.setX(rdouble(self.x))
+        point.setY(rdouble(self.y))
+        return point
+
 
 @dataclass(frozen=True)
 class EllipseShape(ROIShape):
@@ -472,6 +496,15 @@ class EllipseShape(ROIShape):
             heightd=height,
             name=name,
         )
+
+    def to_omero_shape(self, omero_model: Any, rstring: Any, rdouble: Any) -> Any:
+        del rstring
+        ellipse = omero_model.EllipseI()
+        ellipse.setX(rdouble(self.center_x))
+        ellipse.setY(rdouble(self.center_y))
+        ellipse.setRadiusX(rdouble(self.radius_x))
+        ellipse.setRadiusY(rdouble(self.radius_y))
+        return ellipse
 
 
 @dataclass(frozen=True)

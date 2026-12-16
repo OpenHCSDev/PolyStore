@@ -161,13 +161,14 @@ class OMEROWellAddress:
 
         return re.compile(f"^{cls.filename_pattern(OMEROAddressComponent.WELL.component_name)}$")
 
+    @staticmethod
+    def _validate_index(field_name: str, value: int) -> None:
+        if type(value) is not int or value < 0:
+            raise ValueError(f"{field_name} must be a nonnegative integer")
+
     def __post_init__(self) -> None:
-        for field_name, value in (
-            ("row_index", self.row_index),
-            ("column_index", self.column_index),
-        ):
-            if not isinstance(value, int) or isinstance(value, bool) or value < 0:
-                raise ValueError(f"{field_name} must be a nonnegative integer")
+        self._validate_index("row_index", self.row_index)
+        self._validate_index("column_index", self.column_index)
 
     @classmethod
     def from_label(cls, label: str) -> OMEROWellAddress:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +13,7 @@ from .base import (
     PicklableBackend,
     ReadOnlyBackend,
 )
+from polystore.bioformats_java import load_bioformats_plane, sample_bioformats_plane
 from .constants import Backend
 from .exceptions import StorageResolutionError
 
@@ -60,7 +61,7 @@ class BioFormatsPlaneRef:
             raise ValueError("Invalid Bio-Formats backend address JSON.") from exc
         if not isinstance(payload, dict):
             raise TypeError("Bio-Formats backend address must encode an object.")
-        required_fields = {"source_path", "series_index", "plane_index"}
+        required_fields = {field.name for field in fields(cls)}
         if set(payload) != required_fields:
             raise ValueError(
                 "Bio-Formats backend address fields must be exactly "
@@ -80,9 +81,6 @@ class BioFormatsStorageBackend(ReadOnlyBackend, PicklableBackend):
 
     _backend_type = Backend.BIOFORMATS.value
     requires_context = True
-
-    def get_connection_params(self) -> dict[str, Any] | None:
-        return None
 
     def source_path(
         self,
@@ -116,7 +114,6 @@ class BioFormatsStorageBackend(ReadOnlyBackend, PicklableBackend):
     def load(self, file_path: str | Path, **kwargs: Any) -> Any:
         del kwargs
         ref = BioFormatsPlaneRef.from_backend_address(str(file_path))
-        from .bioformats_java import load_bioformats_plane
 
         return load_bioformats_plane(
             source_path=ref.source_path,
@@ -130,7 +127,6 @@ class BioFormatsStorageBackend(ReadOnlyBackend, PicklableBackend):
         request: ImageSamplingRequest,
     ) -> ImageSamplingResult:
         ref = BioFormatsPlaneRef.from_backend_address(str(file_path))
-        from .bioformats_java import sample_bioformats_plane
 
         return sample_bioformats_plane(
             source_path=ref.source_path,
@@ -138,13 +134,6 @@ class BioFormatsStorageBackend(ReadOnlyBackend, PicklableBackend):
             plane_index=ref.plane_index,
             request=request,
         )
-
-    def load_batch(
-        self,
-        file_paths: list[str | Path],
-        **kwargs: Any,
-    ) -> list[Any]:
-        return [self.load(file_path, **kwargs) for file_path in file_paths]
 
     def list_files(
         self,
@@ -170,10 +159,6 @@ class BioFormatsStorageBackend(ReadOnlyBackend, PicklableBackend):
             return BioFormatsPlaneRef.from_backend_address(str(path)).source_path.is_file()
         except (TypeError, ValueError):
             return False
-
-    def is_dir(self, path: str | Path) -> bool:
-        del path
-        return False
 
     def list_dir(self, path: str | Path) -> list[str]:
         del path

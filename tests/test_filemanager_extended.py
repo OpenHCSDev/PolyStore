@@ -19,7 +19,7 @@ import pytest
 
 import polystore
 from polystore import FileManager
-from polystore.base import ImageSamplingRequest
+from polystore.base import BackendBase, ImageSamplingRequest
 from polystore.constants import Backend
 from polystore.disk import DiskBackend
 from polystore.exceptions import StorageResolutionError
@@ -69,11 +69,20 @@ class TestFileManagerInit:
     def test_register_backend_updates_local_registry_and_binds_it(self, registry):
         """Backend registration is the sole mutation and binding boundary."""
         fm = FileManager(registry)
-        virtual_backend = object()
+
+        class _ProbeBackend(BackendBase):
+            def __init__(self) -> None:
+                self.bound_registry = None
+
+            def bind_registry(self, bound_registry) -> None:
+                self.bound_registry = bound_registry
+
+        virtual_backend = _ProbeBackend()
 
         fm.register_backend("virtual_probe", virtual_backend)
 
         assert fm.registry["virtual_probe"] is virtual_backend
+        assert virtual_backend.bound_registry is fm.registry
 
     def test_source_pixel_ref_has_exact_format_neutral_fields(self):
         """Workspace references carry a backend address and ordered axis indices."""

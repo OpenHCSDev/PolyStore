@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set, Union
 
@@ -52,7 +52,7 @@ class OmeZarrArrayRef:
             raise FileNotFoundError(f"OME-Zarr group is absent: {self.store_path}") from exc
 
     @classmethod
-    def from_backend_address(cls, backend_address: str) -> "OmeZarrArrayRef":
+    def from_backend_address(cls, backend_address: str) -> OmeZarrArrayRef:
         if not isinstance(backend_address, str):
             raise TypeError("OME-Zarr backend address must be str.")
         try:
@@ -61,8 +61,12 @@ class OmeZarrArrayRef:
             raise ValueError("Invalid OME-Zarr backend address JSON.") from exc
         if not isinstance(payload, dict):
             raise TypeError("OME-Zarr backend address must encode an object.")
-        if set(payload) != {"array_path", "store_path"}:
-            raise ValueError("OME-Zarr backend address fields must be array_path and store_path.")
+        required_fields = {field.name for field in fields(cls)}
+        if set(payload) != required_fields:
+            raise ValueError(
+                "OME-Zarr backend address fields must be "
+                f"{' and '.join(sorted(required_fields))}."
+            )
         if not isinstance(payload["array_path"], str) or not isinstance(
             payload["store_path"],
             str,
@@ -78,9 +82,6 @@ class OmeZarrStorageBackend(ReadOnlyBackend, PicklableBackend):
     """Load arrays addressed directly by ``OmeZarrArrayRef`` values."""
 
     _backend_type = Backend.OME_ZARR.value
-
-    def get_connection_params(self) -> Optional[Dict[str, Any]]:
-        return None
 
     def source_path(
         self,
@@ -106,13 +107,6 @@ class OmeZarrStorageBackend(ReadOnlyBackend, PicklableBackend):
                 f"OME-Zarr array {ref.array_path!r} is absent from {ref.store_path}."
             )
         return root[ref.array_path][:]
-
-    def load_batch(
-        self,
-        file_paths: List[Union[str, Path]],
-        **kwargs: Any,
-    ) -> List[Any]:
-        return [self.load(file_path, **kwargs) for file_path in file_paths]
 
     def list_files(
         self,
@@ -140,10 +134,6 @@ class OmeZarrStorageBackend(ReadOnlyBackend, PicklableBackend):
 
     def is_file(self, path: Union[str, Path]) -> bool:
         return self.exists(path)
-
-    def is_dir(self, path: Union[str, Path]) -> bool:
-        del path
-        return False
 
     def list_dir(self, path: Union[str, Path]) -> List[str]:
         del path

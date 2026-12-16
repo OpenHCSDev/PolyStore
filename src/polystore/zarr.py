@@ -22,10 +22,12 @@ from zarr.storage import LocalStore
 
 from .array_payload import storage_numpy_array
 from .atomic import file_lock
+from polystore.backend_registry import get_backend_instance
 from .base import PicklableBackend, StorageBackend
 from .config import ZarrConfig
 from .constants import Backend
 from .exceptions import StorageResolutionError
+from polystore.ome_zarr_metadata import OmeZarrLocation
 from .zarr_batch import (
     ATTR_DIMENSIONS,
     ATTR_FILENAME_MAP,
@@ -49,7 +51,6 @@ def _get_attr(attrs: Any, key: str):
 
 def _declared_well_image_paths(well_group: zarr.Group) -> tuple[str, ...]:
     """Return declared HCS images, with the historical group-zero fallback."""
-    from .ome_zarr_metadata import OmeZarrLocation
 
     location = OmeZarrLocation(well_group.store.root / well_group.path)
     well_metadata = _get_attr(location.root_attrs, "well")
@@ -83,7 +84,6 @@ def _declared_well_image_paths(well_group: zarr.Group) -> tuple[str, ...]:
 
 def _plate_image_arrays(root: zarr.Group) -> Iterator[zarr.Array]:
     """Project the plate's declared wells and image resolutions once."""
-    from .ome_zarr_metadata import OmeZarrLocation
 
     location = OmeZarrLocation(root.store.root / root.path)
     for well in location.root_attrs["plate"]["wells"]:
@@ -170,7 +170,6 @@ class ZarrStorageBackend(StorageBackend, PicklableBackend):
     def physical_source_path(self, backend_address: str | Path, *, base_path: Path) -> Path | None:
         address = self.resolve_address(backend_address, base_path=base_path)
         if self._is_disk_passthrough_path(address):
-            from .backend_registry import get_backend_instance
 
             return get_backend_instance(Backend.DISK.value).physical_source_path(
                 address, base_path=base_path
@@ -178,7 +177,6 @@ class ZarrStorageBackend(StorageBackend, PicklableBackend):
         return None
 
     def source_image_dtype(self, backend_address: str | Path, *, base_path: Path) -> np.dtype:
-        from .ome_zarr_metadata import OmeZarrLocation
 
         address = self.resolve_address(backend_address, base_path=base_path)
         store, key = self._split_store_and_key(address)
@@ -216,7 +214,7 @@ class ZarrStorageBackend(StorageBackend, PicklableBackend):
     - Cannot save arbitrary file formats (CSV, ROI.ZIP, etc.)
     """
 
-    def __init__(self, zarr_config: Optional["ZarrConfig"] = None):
+    def __init__(self, zarr_config: Optional[ZarrConfig] = None):
         """
         Initialize Zarr backend with ZarrConfig.
 
@@ -228,7 +226,7 @@ class ZarrStorageBackend(StorageBackend, PicklableBackend):
 
         self._configure(zarr_config)
 
-    def _configure(self, zarr_config: "ZarrConfig") -> None:
+    def _configure(self, zarr_config: ZarrConfig) -> None:
         self.config = zarr_config
 
     @property
@@ -294,7 +292,6 @@ class ZarrStorageBackend(StorageBackend, PicklableBackend):
         """
         output_path_text = str(output_path)
         if self._is_disk_passthrough_path(output_path):
-            from .backend_registry import get_backend_instance
 
             disk_backend = get_backend_instance(Backend.DISK.value)
             disk_backend.ensure_directory(Path(output_path_text).parent)
@@ -661,7 +658,6 @@ class ZarrStorageBackend(StorageBackend, PicklableBackend):
     def load_text(self, file_path: str | Path) -> str:
         """Keep disk-passthrough text with its existing storage owner."""
         if self._is_disk_passthrough_path(file_path):
-            from .backend_registry import get_backend_instance
 
             return get_backend_instance(Backend.DISK.value).load_text(file_path)
         return super().load_text(file_path)
@@ -684,10 +680,8 @@ class ZarrStorageBackend(StorageBackend, PicklableBackend):
             FileNotFoundError: If file not found in zarr store
         """
         if self._is_disk_passthrough_path(file_path):
-            from .backend_registry import get_backend_instance
 
             return get_backend_instance(Backend.DISK.value).load(file_path, **kwargs)
-        from .ome_zarr_metadata import OmeZarrLocation
 
         store, key = self._split_store_and_key(file_path)
         location = OmeZarrLocation(store, mode="r")
@@ -717,7 +711,6 @@ class ZarrStorageBackend(StorageBackend, PicklableBackend):
         Returns filenames from array attributes (output_paths) if available.
         """
 
-        from .ome_zarr_metadata import OmeZarrLocation
 
         store, relative_key = self._split_store_and_key(directory)
         result: list[Path] = []
@@ -778,7 +771,6 @@ class ZarrStorageBackend(StorageBackend, PicklableBackend):
             StorageResolutionError: For unexpected failures
         """
         if self._is_disk_passthrough_path(path):
-            from .backend_registry import get_backend_instance
 
             disk_backend = get_backend_instance(Backend.DISK.value)
             return disk_backend.delete(path)
@@ -822,7 +814,6 @@ class ZarrStorageBackend(StorageBackend, PicklableBackend):
 
     def exists(self, path: str | Path) -> bool:
         if self._is_disk_passthrough_path(path):
-            from .backend_registry import get_backend_instance
 
             disk_backend = get_backend_instance(Backend.DISK.value)
             return disk_backend.exists(path)

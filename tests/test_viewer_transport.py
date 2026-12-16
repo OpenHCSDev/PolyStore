@@ -109,9 +109,9 @@ def test_viewer_stream_kwargs_declares_explicit_backend_request() -> None:
 
     assert backend_kwargs == {ViewerStreamKwarg.STREAM_REQUEST.value: stream_kwargs}
     assert ViewerStreamBackendKwargs.from_kwargs(backend_kwargs).stream_request is stream_kwargs
-    assert stream_kwargs.host == "127.0.0.1"
-    assert stream_kwargs.port == 5555
-    assert stream_kwargs.transport_mode is TransportMode.TCP
+    assert stream_kwargs.viewer_transport.host == "127.0.0.1"
+    assert stream_kwargs.viewer_transport.port == 5555
+    assert stream_kwargs.viewer_transport.transport_mode is TransportMode.TCP
     assert stream_kwargs.producer.identities == (
         StreamProducerIdentity.pipeline_output(
             output_kind="main",

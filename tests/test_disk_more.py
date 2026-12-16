@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 from scipy.io import savemat
 
-from polystore.disk import DiskBackend, FileFormatRegistry
+from polystore.disk import DiskBackend
 from polystore.formats import FileFormat
 
 
@@ -84,7 +84,7 @@ def test_matlab_reader_requires_one_public_numeric_array(tmp_path: Path):
 
 
 def test_file_format_registry_api(tmp_path: Path):
-    registry = FileFormatRegistry()
+    disk = DiskBackend()
 
     def writer(path, data):
         path.write_text(str(data))
@@ -92,10 +92,10 @@ def test_file_format_registry_api(tmp_path: Path):
     def reader(path):
         return path.read_text()
 
-    registry.register(".foo", writer, reader)
-    assert registry.is_registered(".foo")
-    assert registry.get_reader(".foo") is reader
-    assert registry.get_writer(".foo") is writer
+    disk.register_format(".foo", writer, reader)
+    assert disk.is_format_registered(".foo")
+    assert disk.get_reader(".foo") is reader
+    assert disk.get_writer(".foo") is writer
 
 
 def test_symlink_overwrite_behavior(tmp_path: Path):
@@ -165,7 +165,7 @@ def test_list_files_breadth_first_order(tmp_path: Path):
 
 
 def test_file_format_registry_rejects_a_second_codec_for_one_extension():
-    registry = FileFormatRegistry()
+    disk = DiskBackend()
 
     def writer(path, data):
         path.write_text(str(data))
@@ -173,9 +173,9 @@ def test_file_format_registry_rejects_a_second_codec_for_one_extension():
     def reader(path):
         return path.read_text()
 
-    registry.register(".foo", writer, reader)
-    registry.register(".FOO", writer, reader)  # the same codec again is not a conflict
+    disk.register_format(".foo", writer, reader)
+    disk.register_format(".FOO", writer, reader)  # the same codec again is not a conflict
 
     with pytest.raises(ValueError, match="'.foo' already has a writer and a reader"):
-        registry.register(".foo", lambda path, data: None, reader)
-    assert registry.get_writer(".foo") is writer
+        disk.register_format(".foo", lambda path, data: None, reader)
+    assert disk.get_writer(".foo") is writer

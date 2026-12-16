@@ -40,7 +40,7 @@ from ..base import DataSink
 from ..formats import PIXEL_PAYLOAD_EXTENSIONS
 from polystore.roi import ROI, ROI_ZIP_EXTENSION, ROIShape
 from ..streaming_constants import StreamingDataType
-from ..zmq_config import POLYSTORE_ZMQ_CONFIG
+from polystore.zmq_config import POLYSTORE_ZMQ_CONFIG
 from .viewer_transport import (
     DEFAULT_VIEWER_ACK_TIMEOUT_MS,
     ViewerSourceHandlerABC,
@@ -450,11 +450,6 @@ class StreamingBackend(DataSink):
             super().accepts_payload(data, identifier)
             and _streamable_payload_to_numpy(data).size > 0
         )
-
-    @property
-    def requires_filesystem_validation(self) -> bool:
-        """Streaming backends don't require filesystem validation."""
-        return False
 
     def _filter_streamable_files(
         self,

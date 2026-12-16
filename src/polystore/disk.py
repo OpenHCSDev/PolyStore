@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from polystore.roi import ROI_ZIP_METADATA_MEMBER, roi_archive_path, roi_zip_metadata_payload
 
 from .array_payload import storage_numpy_array
 from .base import StorageBackend
@@ -21,17 +22,31 @@ from .config import TiffConfig
 from .constants import Backend
 from .exceptions import StorageResolutionError
 from .formats import FileFormat
+from polystore.roi import ROI, load_rois_from_zip
+from polystore.roi_converters import FijiROIConverter
 
 logger = logging.getLogger(__name__)
 DISK_TEXT_ENCODING = "utf-8"
 
 
-class FileFormatRegistry:
+def _resolve_disk_glob_pattern(pattern: str | None) -> str:
+    """Resolve an optional disk listing glob pattern."""
+    if pattern == "":
+        raise ValueError("Disk file listing pattern cannot be empty.")
+    return pattern or "*"
+
+
+class DiskStorageBackend(StorageBackend):
+    """Disk storage backend with automatic registration."""
+
+    _backend_type = Backend.DISK.value
+
     def __init__(self):
         self._writers: dict[str, Callable[[Path, Any], None]] = {}
         self._readers: dict[str, Callable[[Path], Any]] = {}
+        self._register_formats()
 
-    def register(self, ext: str, writer: Callable, reader: Callable):
+    def register_format(self, ext: str, writer: Callable, reader: Callable) -> None:
         ext = ext.lower()
         if ext in self._writers and (
             self._writers[ext] is not writer or self._readers[ext] is not reader
@@ -48,7 +63,7 @@ class FileFormatRegistry:
     def get_reader(self, ext: str) -> Callable:
         return self._readers[ext.lower()]
 
-    def is_registered(self, ext: str) -> bool:
+    def is_format_registered(self, ext: str) -> bool:
         return ext.lower() in self._writers and ext.lower() in self._readers
 
     def resolve_extension(self, path: str | Path) -> str | None:
@@ -56,26 +71,9 @@ class FileFormatRegistry:
         suffixes = Path(path).suffixes
         for start in range(len(suffixes)):
             extension = "".join(suffixes[start:]).lower()
-            if self.is_registered(extension):
+            if self.is_format_registered(extension):
                 return extension
         return None
-
-
-def _resolve_disk_glob_pattern(pattern: str | None) -> str:
-    """Resolve an optional disk listing glob pattern."""
-    if pattern == "":
-        raise ValueError("Disk file listing pattern cannot be empty.")
-    return pattern or "*"
-
-
-class DiskStorageBackend(StorageBackend):
-    """Disk storage backend with automatic registration."""
-
-    _backend_type = Backend.DISK.value
-
-    def __init__(self):
-        self.format_registry = FileFormatRegistry()
-        self._register_formats()
 
     def resolve_address(
         self,
@@ -111,7 +109,7 @@ class DiskStorageBackend(StorageBackend):
             (FileFormat.MATLAB, self._matlab_writer, self._matlab_reader),
         ):
             for ext in file_format.extensions:
-                self.format_registry.register(ext.lower(), writer, reader)
+                self.register_format(ext.lower(), writer, reader)
 
     # Format-specific writer/reader functions (pickleable)
     # Only needed for formats that require special handling beyond library save/load
@@ -293,7 +291,6 @@ class DiskStorageBackend(StorageBackend):
 
     def _roi_zip_reader(self, path, **kwargs):
         """Read ROIs from .roi.zip archive."""
-        from .roi import load_rois_from_zip
 
         return load_rois_from_zip(path)
 
@@ -328,13 +325,13 @@ class DiskStorageBackend(StorageBackend):
 
         disk_path = Path(file_path)
 
-        ext = self.format_registry.resolve_extension(disk_path)
+        ext = self.resolve_extension(disk_path)
 
         if ext is None:
             raise ValueError(f"No reader registered for extension '{disk_path.suffix.lower()}'")
 
         try:
-            reader = self.format_registry.get_reader(ext)
+            reader = self.get_reader(ext)
             return reader(disk_path, **kwargs)
         except Exception as e:
             raise ValueError(f"Error loading data from {disk_path}: {e}") from e
@@ -353,7 +350,6 @@ class DiskStorageBackend(StorageBackend):
             TypeError: If output_path is not a valid path type or content_type is not specified
             ValueError: If the data cannot be saved
         """
-        from .roi import ROI
 
         disk_output_path = Path(output_path)
 
@@ -372,14 +368,14 @@ class DiskStorageBackend(StorageBackend):
             self._save_rois(data, disk_output_path, images_dir=images_dir, **kwargs)
             return
 
-        ext = self.format_registry.resolve_extension(disk_output_path)
+        ext = self.resolve_extension(disk_output_path)
         if ext is None:
             raise ValueError(
                 f"No writer registered for extension '{disk_output_path.suffix.lower()}'"
             )
 
         try:
-            writer = self.format_registry.get_writer(ext)
+            writer = self.get_writer(ext)
             return writer(disk_output_path, data, **kwargs)
         except Exception as e:
             raise ValueError(f"Error saving data to {disk_output_path}: {e}") from e
@@ -781,12 +777,6 @@ class DiskStorageBackend(StorageBackend):
         """
         import zipfile
 
-        from polystore.roi import (
-            ROI_ZIP_METADATA_MEMBER,
-            roi_archive_path,
-            roi_zip_metadata_payload,
-        )
-        from .roi_converters import FijiROIConverter
 
         output_path = roi_archive_path(output_path)
 
