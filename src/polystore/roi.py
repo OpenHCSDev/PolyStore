@@ -19,7 +19,6 @@ from zmqruntime.viewer_protocol import (
     ViewerSourceSpatialWireField,
 )
 
-from .constants import Backend
 from .formats import FileFormat
 
 logger = logging.getLogger(__name__)
@@ -401,8 +400,8 @@ class SerializedROIShapeRecord:
     def point_yx(self) -> Tuple[float, float]:
         return (self.numeric("y"), self.numeric("x"))
 
-    def ellipse(self) -> "SerializedEllipseShape":
-        return SerializedEllipseShape(
+    def ellipse(self) -> EllipseShape:
+        return EllipseShape(
             center_y=self.numeric("center_y"),
             center_x=self.numeric("center_x"),
             radius_y=self.numeric("radius_y"),
@@ -419,24 +418,6 @@ class SerializedROIShapeRecord:
         if key not in self.payload:
             raise ValueError(f"Serialized ROI shape missing required field {key!r}.")
         return self.payload[key]
-
-
-@dataclass(frozen=True, slots=True)
-class SerializedEllipseShape:
-    """Nominal serialized ellipse shape fields."""
-
-    center_y: float
-    center_x: float
-    radius_y: float
-    radius_x: float
-
-    def to_shape(self) -> EllipseShape:
-        return EllipseShape(
-            center_y=self.center_y,
-            center_x=self.center_x,
-            radius_y=self.radius_y,
-            radius_x=self.radius_x,
-        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -504,7 +485,7 @@ class EllipseROIJsonShapeDecoder(ROIJsonShapeDecoder):
     shape_type = ShapeType.ELLIPSE
 
     def decode(self, shape_dict: Dict[str, Any]) -> EllipseShape:
-        return SerializedROIShapeRecord(shape_dict).ellipse().to_shape()
+        return SerializedROIShapeRecord(shape_dict).ellipse()
 
 
 def extract_rois_from_labeled_mask(
@@ -523,23 +504,6 @@ def extract_rois_from_labeled_mask(
         source_spatial_shape_yx=source_spatial_shape_yx,
     )
     return LabeledMaskROIExtractor.for_request(request).extract(request)
-
-
-def _get_backend_from_filemanager(filemanager: Any, backend: Union[str, Backend]):
-    backend_name = backend.value if isinstance(backend, Backend) else str(backend)
-    return filemanager._get_backend(backend_name)
-
-
-def materialize_rois(
-    rois: List[ROI],
-    output_path: str,
-    filemanager: Any,
-    backend: Union[str, Backend],
-    images_dir: str | None = None,
-) -> str:
-    """Materialize ROIs to backend-specific format."""
-    backend_obj = _get_backend_from_filemanager(filemanager, backend)
-    return backend_obj._save_rois(rois, Path(output_path), images_dir=images_dir)
 
 
 def load_rois_from_json(json_path: Path) -> List[ROI]:

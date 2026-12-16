@@ -29,13 +29,3 @@ class StreamingDataType(Enum):
             type(self).POINTS: "_points",
             type(self).ROIS: "",
         }[self]
-
-
-class NapariShapeType(Enum):
-    """Napari shape types for ROI visualization."""
-    POLYGON = "polygon"
-    ELLIPSE = "ellipse"
-    POINT = "point"
-    LINE = "line"
-    PATH = "path"
-    RECTANGLE = "rectangle"
