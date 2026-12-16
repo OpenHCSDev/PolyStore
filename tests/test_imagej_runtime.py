@@ -12,7 +12,6 @@ import pytest
 
 from polystore.imagej_distribution import (
     FIJI_IMAGEJ_DISTRIBUTION,
-    ImageJDistributionABC,
     ImageJRuntimeLaunch,
 )
 from polystore.imagej_runtime import (
@@ -83,7 +82,7 @@ class _Gateway:
             self.events.append("gateway_disposed")
 
 
-class _Distribution(ImageJDistributionABC):
+class _Distribution:
     def __init__(self) -> None:
         self.materialization_count = 0
         self.compatibility_checks: list[Any] = []
@@ -118,7 +117,7 @@ class _ImageJ:
 
 
 def _runtime(
-    distribution: ImageJDistributionABC,
+    distribution: Any,
     *,
     retry_delays: tuple[float, ...] = (),
 ) -> ImageJRuntimePolicy:

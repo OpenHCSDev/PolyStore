@@ -14,7 +14,6 @@ import threading
 import time
 import urllib.request
 import zipfile
-from abc import ABC, abstractmethod
 from collections.abc import Iterator, Mapping, MutableMapping
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -139,6 +138,24 @@ class ImageJRuntimeArchive:
                 if mode:
                     output_path.chmod(mode & 0o777)
 
+    def apply(
+        self,
+        *,
+        imagej_directory: Path,
+        download_directory: Path,
+        download_policy: ImageJArchiveDownloadPolicy,
+    ) -> None:
+        """Download, verify, and safely overlay this archive onto ImageJ."""
+
+        archive_path = download_policy.download(
+            self,
+            target_directory=download_directory,
+        )
+        try:
+            self.extract_into(archive_path, imagej_directory)
+        finally:
+            archive_path.unlink(missing_ok=True)
+
 
 @dataclass(frozen=True, slots=True)
 class ImageJArchiveDownloadPolicy:
@@ -242,82 +259,65 @@ class ImageJRuntimeLaunch:
                 os.environ["PATH"] = previous_path
 
 
-class ImageJDistributionABC(ABC):
-    """Nominal owner of one materializable ImageJ distribution."""
+class FijiBundleAsset(Enum):
+    """Official Fiji bundle selected by its own host-platform declaration."""
 
-    @property
-    @abstractmethod
-    def label(self) -> str:
-        """Return the distribution label used in diagnostics."""
+    LINUX_X86_64 = (
+        frozenset({"linux"}),
+        frozenset({"x86_64", "amd64"}),
+        "fiji-latest-linux64-jdk.zip",
+        "3330b1b9a6e5dfd0606297cb2e9c4774ff4708782bc185e34d409358ec1faa5e",
+    )
+    LINUX_ARM64 = (
+        frozenset({"linux"}),
+        frozenset({"aarch64", "arm64"}),
+        "fiji-latest-linux-arm64-jdk.zip",
+        "00d24ea9e3268150d0bebba22aa4635dbaabb325252511ddb546c07def45e73a",
+    )
+    MACOS_X86_64 = (
+        frozenset({"darwin"}),
+        frozenset({"x86_64", "amd64"}),
+        "fiji-latest-macos64-jdk.zip",
+        "b82046df1ac8d270c8ff5b358c7d58e5eace9bbfca836a4ce681459e5fc543b6",
+    )
+    MACOS_ARM64 = (
+        frozenset({"darwin"}),
+        frozenset({"aarch64", "arm64"}),
+        "fiji-latest-macos-arm64-jdk.zip",
+        "e66a395160b5affc0c2328accb4782918703918c4b7391a79cfc7300299fea72",
+    )
+    WINDOWS_X86_64 = (
+        frozenset({"windows"}),
+        frozenset({"x86_64", "amd64"}),
+        "fiji-latest-win64-jdk.zip",
+        "5267fc8470c4f87cb948848898cc0dc62f74b69a78f3abf2a8643fe3a4af6c4a",
+    )
+    WINDOWS_ARM64 = (
+        frozenset({"windows"}),
+        frozenset({"aarch64", "arm64"}),
+        "fiji-latest-win-arm64-jdk.zip",
+        "76746beb534408e6e3ce88ff0d8cd86b98f702e6bbf10e780740214937acb2fd",
+    )
 
-    @abstractmethod
-    def materialize(self) -> ImageJRuntimeLaunch:
-        """Return a verified local launch of this distribution."""
-
-    @abstractmethod
-    def require_compatible_gateway(self, gateway: Any) -> None:
-        """Reject a gateway created from a different distribution."""
-
-
-@dataclass(frozen=True, slots=True)
-class _FijiBundleAssetSpec:
     systems: frozenset[str]
     machines: frozenset[str]
     filename: str
     sha256: str
 
-
-class FijiBundleAsset(Enum):
-    """Official Fiji bundle selected by its own host-platform declaration."""
-
-    LINUX_X86_64 = _FijiBundleAssetSpec(
-        systems=frozenset({"linux"}),
-        machines=frozenset({"x86_64", "amd64"}),
-        filename="fiji-latest-linux64-jdk.zip",
-        sha256="3330b1b9a6e5dfd0606297cb2e9c4774ff4708782bc185e34d409358ec1faa5e",
-    )
-    LINUX_ARM64 = _FijiBundleAssetSpec(
-        systems=frozenset({"linux"}),
-        machines=frozenset({"aarch64", "arm64"}),
-        filename="fiji-latest-linux-arm64-jdk.zip",
-        sha256="00d24ea9e3268150d0bebba22aa4635dbaabb325252511ddb546c07def45e73a",
-    )
-    MACOS_X86_64 = _FijiBundleAssetSpec(
-        systems=frozenset({"darwin"}),
-        machines=frozenset({"x86_64", "amd64"}),
-        filename="fiji-latest-macos64-jdk.zip",
-        sha256="b82046df1ac8d270c8ff5b358c7d58e5eace9bbfca836a4ce681459e5fc543b6",
-    )
-    MACOS_ARM64 = _FijiBundleAssetSpec(
-        systems=frozenset({"darwin"}),
-        machines=frozenset({"aarch64", "arm64"}),
-        filename="fiji-latest-macos-arm64-jdk.zip",
-        sha256="e66a395160b5affc0c2328accb4782918703918c4b7391a79cfc7300299fea72",
-    )
-    WINDOWS_X86_64 = _FijiBundleAssetSpec(
-        systems=frozenset({"windows"}),
-        machines=frozenset({"x86_64", "amd64"}),
-        filename="fiji-latest-win64-jdk.zip",
-        sha256="5267fc8470c4f87cb948848898cc0dc62f74b69a78f3abf2a8643fe3a4af6c4a",
-    )
-    WINDOWS_ARM64 = _FijiBundleAssetSpec(
-        systems=frozenset({"windows"}),
-        machines=frozenset({"aarch64", "arm64"}),
-        filename="fiji-latest-win-arm64-jdk.zip",
-        sha256="76746beb534408e6e3ce88ff0d8cd86b98f702e6bbf10e780740214937acb2fd",
-    )
-
-    @property
-    def filename(self) -> str:
-        """Return this platform's archive filename."""
-
-        return self.value.filename
-
-    @property
-    def sha256(self) -> str:
-        """Return this platform's authoritative archive digest."""
-
-        return self.value.sha256
+    def __new__(
+        cls,
+        systems: frozenset[str],
+        machines: frozenset[str],
+        filename: str,
+        sha256: str,
+    ) -> FijiBundleAsset:
+        member = object.__new__(cls)
+        member._value_ = filename
+        member.systems = systems
+        member.machines = machines
+        member.filename = filename
+        member.sha256 = sha256
+        return member
 
     def archive(
         self,
@@ -336,7 +336,7 @@ class FijiBundleAsset(Enum):
     def matches(self, system: str, machine: str) -> bool:
         """Return whether this member owns the normalized host pair."""
 
-        return system.casefold() in self.value.systems and machine.casefold() in self.value.machines
+        return system.casefold() in self.systems and machine.casefold() in self.machines
 
     @classmethod
     def for_host(cls, system: str, machine: str) -> FijiBundleAsset:
@@ -357,30 +357,7 @@ class FijiBundleAsset(Enum):
 
 
 @dataclass(frozen=True, slots=True)
-class ImageJRuntimeOverlay(ImageJRuntimeArchive):
-    """Checksummed archive that completes one ImageJ runtime classpath."""
-
-    def apply(
-        self,
-        *,
-        imagej_directory: Path,
-        download_directory: Path,
-        download_policy: ImageJArchiveDownloadPolicy,
-    ) -> None:
-        """Download, verify, and safely overlay this archive onto ImageJ."""
-
-        archive_path = download_policy.download(
-            self,
-            target_directory=download_directory,
-        )
-        try:
-            self.extract_into(archive_path, imagej_directory)
-        finally:
-            archive_path.unlink(missing_ok=True)
-
-
-@dataclass(frozen=True, slots=True)
-class FijiArchiveDistribution(ImageJDistributionABC):
+class FijiArchiveDistribution:
     """Checksummed Fiji application bundle from one immutable official archive."""
 
     cache_root_environment_key: ClassVar[str] = "POLYSTORE_IMAGEJ_CACHE_ROOT"
@@ -388,7 +365,7 @@ class FijiArchiveDistribution(ImageJDistributionABC):
     release_id: str
     imagej_version: str
     archive_base_url: str
-    runtime_overlays: tuple[ImageJRuntimeOverlay, ...] = ()
+    runtime_overlays: tuple[ImageJRuntimeArchive, ...] = ()
     cache_root: Path | None = None
     lock_timeout_seconds: float = 1800.0
     download_policy: ImageJArchiveDownloadPolicy = ImageJArchiveDownloadPolicy()
@@ -585,7 +562,7 @@ def _create_fiji_distribution() -> FijiArchiveDistribution:
         cache_root=FijiArchiveDistribution.cache_root_from_environment(),
         download_policy=ImageJArchiveDownloadPolicy.from_environment(),
         runtime_overlays=(
-            ImageJRuntimeOverlay(
+            ImageJRuntimeArchive(
                 label="PyImageJ 1.7.0 Fiji bridge overlay",
                 url=(
                     "https://github.com/OpenHCSDev/PolyStore/releases/download/"

@@ -10,7 +10,6 @@ import logging
 import os
 import shutil
 from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -62,15 +61,6 @@ class FileFormatRegistry:
         return None
 
 
-@dataclass(frozen=True, slots=True)
-class DiskFileFormatRegistration:
-    """One disk file format registration."""
-
-    file_format: FileFormat
-    writer: Callable
-    reader: Callable
-
-
 def _resolve_disk_glob_pattern(pattern: str | None) -> str:
     """Resolve an optional disk listing glob pattern."""
     if pattern == "":
@@ -105,51 +95,23 @@ class DiskStorageBackend(StorageBackend):
         Complex formats (CSV, JSON, TIFF, ROI.ZIP, TEXT) use custom handlers.
         Optional format runtimes load only when their reader or writer is used.
         """
-        format_handlers = self._disk_format_registrations()
-
-        # Register all available formats
-        for registration in format_handlers:
-            # Register all extensions for this format
-            for ext in registration.file_format.extensions:
-                self.format_registry.register(
-                    ext.lower(),
-                    registration.writer,
-                    registration.reader,
-                )
-
-    def _disk_format_registrations(self) -> tuple[DiskFileFormatRegistration, ...]:
-        """Declare disk codecs without importing their optional runtimes."""
-        return (
-            DiskFileFormatRegistration(FileFormat.NUMPY, np.save, np.load),
-            DiskFileFormatRegistration(FileFormat.TORCH, self._torch_writer, self._torch_reader),
-            DiskFileFormatRegistration(FileFormat.JAX, self._jax_writer, self._jax_reader),
-            DiskFileFormatRegistration(FileFormat.CUPY, self._cupy_writer, self._cupy_reader),
-            DiskFileFormatRegistration(
-                FileFormat.TENSORFLOW,
-                self._tensorflow_writer,
-                self._tensorflow_reader,
-            ),
-            DiskFileFormatRegistration(FileFormat.TEXT, self._text_writer, self._text_reader),
-            DiskFileFormatRegistration(FileFormat.JSON, self._json_writer, self._json_reader),
-            DiskFileFormatRegistration(FileFormat.CSV, self._csv_writer, self._csv_reader),
-            DiskFileFormatRegistration(FileFormat.ROI, self._roi_zip_writer, self._roi_zip_reader),
-            DiskFileFormatRegistration(FileFormat.TIFF, self._tiff_writer, self._tiff_reader),
-            DiskFileFormatRegistration(
-                FileFormat.RASTER_IMAGE,
-                self._image_writer,
-                self._image_reader,
-            ),
-            DiskFileFormatRegistration(
-                FileFormat.PNG,
-                self._png_writer,
-                self._image_reader,
-            ),
-            DiskFileFormatRegistration(
-                FileFormat.MATLAB,
-                self._matlab_writer,
-                self._matlab_reader,
-            ),
-        )
+        for file_format, writer, reader in (
+            (FileFormat.NUMPY, np.save, np.load),
+            (FileFormat.TORCH, self._torch_writer, self._torch_reader),
+            (FileFormat.JAX, self._jax_writer, self._jax_reader),
+            (FileFormat.CUPY, self._cupy_writer, self._cupy_reader),
+            (FileFormat.TENSORFLOW, self._tensorflow_writer, self._tensorflow_reader),
+            (FileFormat.TEXT, self._text_writer, self._text_reader),
+            (FileFormat.JSON, self._json_writer, self._json_reader),
+            (FileFormat.CSV, self._csv_writer, self._csv_reader),
+            (FileFormat.ROI, self._roi_zip_writer, self._roi_zip_reader),
+            (FileFormat.TIFF, self._tiff_writer, self._tiff_reader),
+            (FileFormat.RASTER_IMAGE, self._image_writer, self._image_reader),
+            (FileFormat.PNG, self._png_writer, self._image_reader),
+            (FileFormat.MATLAB, self._matlab_writer, self._matlab_reader),
+        ):
+            for ext in file_format.extensions:
+                self.format_registry.register(ext.lower(), writer, reader)
 
     # Format-specific writer/reader functions (pickleable)
     # Only needed for formats that require special handling beyond library save/load
@@ -618,8 +580,6 @@ class DiskStorageBackend(StorageBackend):
                 path.unlink()
             else:
                 # Safe, recursive removal of directories
-                import shutil
-
                 shutil.rmtree(path)
         except Exception as e:
             raise StorageResolutionError(f"Failed to recursively delete: {path}") from e
@@ -722,9 +682,6 @@ class DiskStorageBackend(StorageBackend):
             FileExistsError: If destination already exists
             StorageResolutionError: On failure to move
         """
-        import shutil
-        from pathlib import Path
-
         src = Path(src)
         dst = Path(dst)
 

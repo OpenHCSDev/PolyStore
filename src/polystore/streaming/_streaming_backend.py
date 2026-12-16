@@ -24,6 +24,7 @@ from zmqruntime.ack_listener import GlobalAckListener
 from zmqruntime.config import ZMQConfig
 from zmqruntime.messages import AckReturnRoute, ImageTransferIdentity
 from zmqruntime.viewer_protocol import (
+    ViewerAckPolicy,
     ViewerBatchItemWireField,
     ViewerBatchMessagePayload,
     ViewerComponentMetadataPayload,
@@ -37,17 +38,15 @@ from zmqruntime.viewer_protocol import (
 from ..array_payload import storage_numpy_array
 from ..base import DataSink
 from ..formats import PIXEL_PAYLOAD_EXTENSIONS
-from ..roi import ROI, ROI_ZIP_EXTENSION
-from ..roi_converters import ROIShapeNapariPayloadConverter
+from polystore.roi import ROI, ROI_ZIP_EXTENSION, ROIShape
 from ..streaming_constants import StreamingDataType
 from ..zmq_config import POLYSTORE_ZMQ_CONFIG
 from .viewer_transport import (
+    DEFAULT_VIEWER_ACK_TIMEOUT_MS,
     ViewerSourceHandlerABC,
     ViewerStreamBackendKwargs,
-    ViewerStreamBatchItemSource,
     ViewerStreamItemPayload,
     ViewerStreamRequest,
-    ViewerTransportDefaults,
 )
 
 logger = logging.getLogger(__name__)
@@ -61,7 +60,6 @@ ViewerDisplayPayloadExtraValues: TypeAlias = Mapping[
     str | ViewerDisplayConfigWireField,
     ViewerWireValue,
 ]
-STREAMING_TRANSPORT_DEFAULTS = ViewerTransportDefaults()
 
 
 def _normalize_component_domain_value(value: ViewerWireValue) -> ComponentValue:
@@ -177,31 +175,19 @@ class StreamingItemPath:
 
 
 @dataclass(frozen=True)
-class StreamingPayloadFileRequest:
-    """Shared payload/file identity for viewer item preparation requests."""
+class StreamingItemPreparationRequest:
+    """Inputs needed to prepare one payload for a viewer batch item."""
 
     data: StreamablePayload
     item_path: StreamingItemPath
-
-
-@dataclass(frozen=True)
-class StreamingItemPreparationRequest(StreamingPayloadFileRequest):
-    """Inputs needed to prepare one payload for a viewer batch item."""
-
     streaming_data_type: StreamingDataType
 
 
 @dataclass(frozen=True)
-class StreamingSharedMemoryRequest(StreamingPayloadFileRequest):
-    """Inputs needed to allocate one image payload into shared memory."""
+class StreamingSharedMemoryBlock:
+    """Allocated shared memory and the wire payload that names it."""
 
-    shm_prefix: str
-
-
-@dataclass(frozen=True)
-class StreamingSharedMemoryPayload:
-    """Wire payload describing a shared-memory image allocation."""
-
+    shared_memory: shared_memory.SharedMemory
     item_path: StreamingItemPath
     shape: tuple[int, ...]
     dtype: str
@@ -214,14 +200,6 @@ class StreamingSharedMemoryPayload:
             ViewerBatchItemWireField.DTYPE.value: self.dtype,
             ViewerBatchItemWireField.SHM_NAME.value: self.shm_name,
         }
-
-
-@dataclass(frozen=True)
-class StreamingSharedMemoryBlock:
-    """Allocated shared memory and the wire payload that names it."""
-
-    shared_memory: shared_memory.SharedMemory
-    payload: StreamingSharedMemoryPayload
 
 
 def _streamable_payload_to_numpy(data: StreamablePayload) -> np.ndarray:
@@ -260,10 +238,13 @@ class StreamingSharedMemoryAuthority:
     @classmethod
     def create(
         cls,
-        request: StreamingSharedMemoryRequest,
+        *,
+        data: StreamablePayload,
+        item_path: StreamingItemPath,
+        shm_prefix: str,
     ) -> StreamingSharedMemoryBlock:
-        np_data = _streamable_payload_to_numpy(request.data)
-        shm_name = f"{request.shm_prefix}{uuid.uuid4().hex[:12]}"
+        np_data = _streamable_payload_to_numpy(data)
+        shm_name = f"{shm_prefix}{uuid.uuid4().hex[:12]}"
         shm = shared_memory.SharedMemory(
             create=True,
             size=max(1, np_data.nbytes),
@@ -275,12 +256,10 @@ class StreamingSharedMemoryAuthority:
 
         return StreamingSharedMemoryBlock(
             shared_memory=shm,
-            payload=StreamingSharedMemoryPayload(
-                item_path=request.item_path,
-                shape=tuple(int(dimension) for dimension in np_data.shape),
-                dtype=str(np_data.dtype),
-                shm_name=shm_name,
-            ),
+            item_path=item_path,
+            shape=tuple(int(dimension) for dimension in np_data.shape),
+            dtype=str(np_data.dtype),
+            shm_name=shm_name,
         )
 
 
@@ -289,17 +268,17 @@ def detect_streaming_data_type(
     item_path: StreamingItemPath,
 ) -> StreamingDataType:
     """Detect the viewer payload kind for one streamed object."""
-    is_sequence = isinstance(data, Sequence) and not isinstance(
-        data,
-        (str, bytes, np.ndarray),
-    )
-    is_roi = is_sequence and len(data) > 0 and isinstance(data[0], ROI)
-    is_empty_roi = is_sequence and len(data) == 0 and item_path.is_roi_archive
-
-    if not is_roi and not is_empty_roi:
+    if not isinstance(data, Sequence) or isinstance(data, (str, bytes, np.ndarray)):
         return StreamingDataType.IMAGE
-
-    return ROIShapeNapariPayloadConverter.streaming_data_type_for_rois(data)
+    if len(data) == 0:
+        return (
+            ROIShape.streaming_data_type_for_rois(())
+            if item_path.is_roi_archive
+            else StreamingDataType.IMAGE
+        )
+    if not isinstance(data[0], ROI):
+        return StreamingDataType.IMAGE
+    return ROIShape.streaming_data_type_for_rois([item for item in data if isinstance(item, ROI)])
 
 
 def _collect_component_names_metadata(
@@ -355,14 +334,12 @@ def prepare_streaming_batch_items(
 
         batch_images.append(
             request.stream_request.producer.batch_item_payload(
-                ViewerStreamBatchItemSource.from_stream_item(
-                    stream_source=request.stream_request.source,
-                    item_payload=routed_payload,
-                    streaming_data_type=item_payload.streaming_data_type,
-                    file_path=item_path.value,
-                    index=index,
-                    image_id=image_id,
-                )
+                stream_source=request.stream_request.source,
+                item_payload=routed_payload,
+                streaming_data_type=item_payload.streaming_data_type,
+                file_path=item_path.value,
+                index=index,
+                image_id=image_id,
             ).to_wire_mapping()
         )
 
@@ -535,14 +512,12 @@ class StreamingBackend(DataSink):
         file_path: FilePath,
     ) -> dict[str, ViewerWireValue]:
         block = StreamingSharedMemoryAuthority.create(
-            StreamingSharedMemoryRequest(
-                data=data,
-                item_path=StreamingItemPath(file_path),
-                shm_prefix=self.SHM_PREFIX,
-            )
+            data=data,
+            item_path=StreamingItemPath(file_path),
+            shm_prefix=self.SHM_PREFIX,
         )
-        self._shared_memory_blocks[block.payload.shm_name] = block.shared_memory
-        return block.payload.to_wire_mapping()
+        self._shared_memory_blocks[block.shm_name] = block.shared_memory
+        return block.to_wire_mapping()
 
     def _register_with_queue_tracker(
         self,
@@ -660,7 +635,10 @@ class StreamingBackend(DataSink):
 
         viewer_name = str(self.VIEWER_TYPE).title()
         viewer_label = viewer_name.upper()
-        ack_policy = STREAMING_TRANSPORT_DEFAULTS.ack_policy(viewer_name)
+        ack_policy = ViewerAckPolicy(
+            viewer_name=viewer_name,
+            timeout_ms=DEFAULT_VIEWER_ACK_TIMEOUT_MS,
+        )
         socket = self._context.socket(zmq.REQ)
         ack_policy.apply_socket_options(socket)
         socket.connect(url)

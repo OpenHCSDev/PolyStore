@@ -10,12 +10,13 @@ from polystore.roi import (
     PointShape,
     PolygonShape,
     PolylineShape,
+    UnsupportedImageJROIShapeError,
     extract_rois_from_labeled_mask,
     load_rois_from_json,
     load_rois_from_zip,
     roi_zip_metadata_payload,
 )
-from polystore.roi_converters import UnsupportedImageJROIShapeError, rois_to_napari_shapes
+from polystore.roi_converters import rois_to_napari_shapes
 
 
 def test_napari_roi_converter_projects_ellipse_as_native_bounding_box():

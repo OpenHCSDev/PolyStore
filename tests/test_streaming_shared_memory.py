@@ -9,7 +9,6 @@ from polystore.streaming import (
 )
 from polystore.streaming._streaming_backend import (
     StreamingItemPath,
-    StreamingSharedMemoryRequest,
     detect_streaming_data_type,
 )
 from polystore.streaming_constants import StreamingDataType
@@ -127,17 +126,15 @@ def test_sender_allocates_transport_storage_for_empty_array(monkeypatch) -> None
     )
 
     block = StreamingSharedMemoryAuthority.create(
-        StreamingSharedMemoryRequest(
-            data=np.empty((0, 3), dtype=np.float32),
-            item_path=StreamingItemPath("empty.tif"),
-            shm_prefix="test_",
-        )
+        data=np.empty((0, 3), dtype=np.float32),
+        item_path=StreamingItemPath("empty.tif"),
+        shm_prefix="test_",
     )
 
     assert created == [block.shared_memory]
     assert block.shared_memory.size == 1
-    assert block.payload.shape == (0, 3)
-    assert block.payload.dtype == "float32"
+    assert block.shape == (0, 3)
+    assert block.dtype == "float32"
 
 
 def test_empty_roi_archive_retains_vector_payload_semantics() -> None:
