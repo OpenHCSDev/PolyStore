@@ -786,32 +786,6 @@ def ensure_storage_registry() -> None:
                 logger.info("Lazily initialized storage registry")
 
 
-def get_backend(backend_type: str) -> DataSink:
-    """
-    Get a backend by type, ensuring registry is initialized.
-
-    Args:
-        backend_type: Backend type (e.g., 'disk', 'memory', 'zarr')
-
-    Returns:
-        Backend instance
-
-    Raises:
-        KeyError: If backend type not found
-    """
-    ensure_storage_registry()
-
-    if isinstance(backend_type, Enum):
-        backend_type = backend_type.value
-    backend_key = str(backend_type).lower()
-    if backend_key not in storage_registry:
-        raise KeyError(
-            f"Backend '{backend_type}' not found. " f"Available: {list(storage_registry.keys())}"
-        )
-
-    return storage_registry[backend_key]
-
-
 def reset_memory_backend() -> None:
     """
     Clear files from the memory backend while preserving directory structure.

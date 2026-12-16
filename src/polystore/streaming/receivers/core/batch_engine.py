@@ -8,8 +8,6 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from polystore.streaming.receivers.core.contracts import BatchEngineABC
-
 logger = logging.getLogger(__name__)
 
 
@@ -17,7 +15,7 @@ BatchProcessorFn = Callable[[list[dict[str, Any]], dict[str, Any]], None]
 PendingBatch = tuple[list[dict[str, Any]], dict[str, Any]]
 
 
-class DebouncedBatchEngine(BatchEngineABC):
+class DebouncedBatchEngine:
     """Thread-safe debounce + max-wait batch processor."""
 
     def __init__(

@@ -216,37 +216,6 @@ class OMEROAddressComponent(Enum):
     def zero_based(self, value: object) -> int:
         return self.value.zero_based(self.component_name, value)
 
-    @classmethod
-    def plane_coordinates(cls) -> tuple[OMEROAddressComponent, ...]:
-        """Derive the ordered coordinate subset from member-owned behavior."""
-
-        return tuple(component for component in cls if component.is_plane_coordinate)
-
-    @classmethod
-    def project_values(
-        cls,
-        source_values: Iterable[tuple[Enum, object]],
-    ) -> tuple[tuple[OMEROAddressComponent, object], ...]:
-        """Project another nominal enum through matching declaration names."""
-
-        projected_by_name: dict[str, object] = {}
-        for component, value in source_values:
-            if not isinstance(component, Enum):
-                raise TypeError("Projected OMERO components must be enum members")
-            if component.name in projected_by_name:
-                raise ValueError(f"Projected component {component.name!r} was bound more than once")
-            projected_by_name[component.name] = value
-
-        missing = tuple(
-            component.name for component in cls if component.name not in projected_by_name
-        )
-        if missing:
-            raise ValueError(
-                "OMERO component projection lacks declared members: " + ", ".join(missing)
-            )
-        return tuple((component, projected_by_name[component.name]) for component in cls)
-
-
 @dataclass(frozen=True, slots=True)
 class OMEROWellAddress:
     """Zero-based OMERO well coordinates with a canonical plate label."""
@@ -414,20 +383,6 @@ class OMEROPlaneAddress:
         )
 
     @classmethod
-    def from_member_projection(
-        cls,
-        source_values: Iterable[tuple[Enum, object]],
-        *,
-        extension: str = ".tif",
-    ) -> OMEROPlaneAddress:
-        """Construct from another nominal component declaration."""
-
-        return cls.from_component_values(
-            OMEROAddressComponent.project_values(source_values),
-            extension=extension,
-        )
-
-    @classmethod
     def from_wire_mapping(
         cls,
         component_values: Mapping[str, object],
@@ -588,20 +543,6 @@ class OMEROPlaneFilenameTemplate:
             ),
         )
         object.__setattr__(self, "extension", _normalize_extension(extension))
-
-    @classmethod
-    def from_member_projection(
-        cls,
-        source_values: Iterable[tuple[Enum, object]],
-        *,
-        extension: str = ".tif",
-    ) -> OMEROPlaneFilenameTemplate:
-        """Construct a template from another nominal component family."""
-
-        return cls(
-            OMEROAddressComponent.project_values(source_values),
-            extension=extension,
-        )
 
     @classmethod
     @cache

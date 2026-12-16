@@ -1,10 +1,6 @@
 """Shared receiver-core utilities for streaming viewers."""
 
 from polystore.streaming.receivers.core.batch_engine import DebouncedBatchEngine
-from polystore.streaming.receivers.core.contracts import (
-    BatchEngineABC,
-    WindowProjectionABC,
-)
 from polystore.streaming.receivers.core.window_projection import (
     GroupedWindowItems,
     WindowProjectionPayloadProvider,
@@ -13,8 +9,6 @@ from polystore.streaming.receivers.core.window_projection import (
 )
 
 __all__ = [
-    "BatchEngineABC",
-    "WindowProjectionABC",
     "DebouncedBatchEngine",
     "GroupedWindowItems",
     "WindowProjectionPayloadProvider",

@@ -80,18 +80,11 @@ class WindowProjectionSource(Generic[WindowProjectionItemT]):
         return [cls.from_wire_payload(payload) for payload in payloads]
 
     @classmethod
-    def from_payload_provider(
-        cls,
-        item: WindowProjectionProviderT,
-    ) -> "WindowProjectionSource[WindowProjectionProviderT]":
-        return cls.from_item(item, item.window_projection_payload())
-
-    @classmethod
     def from_payload_providers(
         cls,
         items: Sequence[WindowProjectionProviderT],
     ) -> list["WindowProjectionSource[WindowProjectionProviderT]"]:
-        return [cls.from_payload_provider(item) for item in items]
+        return [cls.from_item(item, item.window_projection_payload()) for item in items]
 
     @classmethod
     def from_item(

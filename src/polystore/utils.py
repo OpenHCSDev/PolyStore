@@ -22,11 +22,6 @@ def natural_sort(items: List[Union[str, Path]]) -> List[Union[str, Path]]:
     return sorted(items, key=natural_sort_key)
 
 
-def natural_sort_inplace(items: List[Union[str, Path]]) -> None:
-    """Sort a list of strings or Paths in-place using natural ordering."""
-    items.sort(key=natural_sort_key)
-
-
 def get_zmq_transport_url(port: int, transport_mode: str = "tcp") -> str:
     """Get ZeroMQ transport URL (simple fallback utility)."""
     if transport_mode == "tcp":
