@@ -10,8 +10,6 @@ from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Union
 
-from typing import TYPE_CHECKING
-
 from .base import (
     BackendBase,
     DataSource,
@@ -23,9 +21,6 @@ from .base import (
 from .constants import Backend
 from .exceptions import StorageResolutionError
 from .metadata_writer import METADATA_CONFIG, MetadataConfig
-
-if TYPE_CHECKING:
-    import numpy as np
 
 logger = logging.getLogger(__name__)
 
@@ -170,7 +165,7 @@ class SourcePixelRef:
         return projected
 
     @classmethod
-    def from_workspace_mapping(cls, payload: object) -> "SourcePixelRef":
+    def from_workspace_mapping(cls, payload: object) -> SourcePixelRef:
         """Parse one exact structured workspace mapping."""
         if not isinstance(payload, Mapping):
             raise TypeError("SourcePixelRef workspace mapping must be structured.")
@@ -235,7 +230,7 @@ class VirtualWorkspaceBackend(ReadOnlyBackend, PicklableBackend):
     def from_connection_params(
         cls,
         params: Optional[Dict[str, Any]],
-    ) -> "VirtualWorkspaceBackend":
+    ) -> VirtualWorkspaceBackend:
         if not params:
             raise ValueError("VirtualWorkspaceBackend requires dataset_root.")
         return cls(**params)

@@ -13,7 +13,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import threading
-from abc import ABC, abstractmethod
+from abc import abstractmethod
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -95,70 +95,6 @@ class ImageSamplingResult:
     statistics_scope: ImageSamplingStatisticsScope = ImageSamplingStatisticsScope.SOURCE_RESOLUTION
 
 
-class PicklableBackend(ABC):
-    """
-    Abstract base class for storage backends that support pickling with connection parameters.
-
-    Backends that maintain network connections or other unpicklable resources must
-    explicitly inherit from this ABC and implement the required methods to be safely
-    pickled and unpickled in multiprocessing workers.
-
-    This is particularly important for backends that maintain:
-    - Network connections (e.g., OMERO, remote databases, S3)
-    - File handles that can't cross process boundaries
-    - Authentication sessions
-
-    The pattern is:
-    1. Main process: Backend stores connection params via get_connection_params()
-    2. Pickling: FileManager preserves these params
-    3. Worker process: Backend recreates connection using set_connection_params()
-
-    This uses nominal typing (ABC) not structural typing (Protocol), so
-    explicit inheritance is required for isinstance() checks to work.
-    """
-
-    @classmethod
-    def from_connection_params(
-        cls,
-        params: Optional[Dict[str, Any]],
-    ) -> "PicklableBackend":
-        """
-        Recreate a backend instance from worker-safe connection parameters.
-
-        The default contract is a no-argument constructor followed by
-        set_connection_params(). Backends with required constructor arguments
-        must override this method.
-        """
-        backend = cls()
-        backend.set_connection_params(params)
-        return backend
-
-    @abstractmethod
-    def get_connection_params(self) -> Optional[Dict[str, Any]]:
-        """
-        Return connection parameters for worker process reconnection.
-
-        Returns:
-            Dictionary of connection parameters (host, port, username, etc.)
-            or None if no connection parameters are available.
-
-        Note:
-            Passwords should NOT be included in connection params.
-            They should be retrieved from environment variables in the worker.
-        """
-        pass
-
-    @abstractmethod
-    def set_connection_params(self, params: Optional[Dict[str, Any]]) -> None:
-        """
-        Set connection parameters (used during unpickling).
-
-        Args:
-            params: Dictionary of connection parameters or None
-        """
-        pass
-
-
 class BackendBase(metaclass=AutoRegisterMeta):
     """
     Base class for all storage backends (read-only and read-write).
@@ -182,7 +118,6 @@ class BackendBase(metaclass=AutoRegisterMeta):
     )
 
     @property
-    @abstractmethod
     def requires_filesystem_validation(self) -> bool:
         """
         Whether this backend requires filesystem validation.
@@ -190,7 +125,28 @@ class BackendBase(metaclass=AutoRegisterMeta):
         Returns:
             True for local filesystem backends, False for virtual/remote/streaming
         """
-        pass
+        return False
+
+    def cleanup(self) -> None:
+        """Clean up resources owned by this backend instance."""
+
+        return None
+
+    def cleanup_connections(self) -> None:
+        """Clean up transient connections without tearing down preserved viewers."""
+
+        self.cleanup()
+
+    def serialized_connection_params(self) -> tuple[bool, Optional[Dict[str, Any]]]:
+        """Return whether this backend serializes connection params and their value."""
+
+        return False, None
+
+    def is_symlink(self, path: Union[str, Path]) -> bool:
+        """Return whether ``path`` is a symbolic link in this backend."""
+
+        del path
+        return False
 
     requires_context: bool = False
     """
@@ -216,7 +172,7 @@ class BackendBase(metaclass=AutoRegisterMeta):
         del path
         return self.supports_arbitrary_files
 
-    def bind_registry(self, registry: Mapping[str, "BackendBase"]) -> None:
+    def bind_registry(self, registry: Mapping[str, BackendBase]) -> None:
         """Bind an execution-local backend registry when this backend needs it."""
         del registry
 
@@ -241,6 +197,74 @@ class BackendBase(metaclass=AutoRegisterMeta):
 
         del backend_address, base_path
         return None
+
+
+class PicklableBackend(BackendBase):
+    """
+    Abstract base class for storage backends that support pickling with connection parameters.
+
+    Backends that maintain network connections or other unpicklable resources must
+    explicitly inherit from this ABC and implement the required methods to be safely
+    pickled and unpickled in multiprocessing workers.
+
+    This is particularly important for backends that maintain:
+    - Network connections (e.g., OMERO, remote databases, S3)
+    - File handles that can't cross process boundaries
+    - Authentication sessions
+
+    The pattern is:
+    1. Main process: Backend stores connection params via get_connection_params()
+    2. Pickling: FileManager preserves these params
+    3. Worker process: Backend recreates connection using set_connection_params()
+
+    This uses nominal typing (ABC) not structural typing (Protocol), so
+    explicit inheritance is required for isinstance() checks to work.
+    """
+
+    @classmethod
+    def from_connection_params(
+        cls,
+        params: Optional[Dict[str, Any]],
+    ) -> PicklableBackend:
+        """
+        Recreate a backend instance from worker-safe connection parameters.
+
+        The default contract is a no-argument constructor followed by
+        set_connection_params(). Backends with required constructor arguments
+        must override this method.
+        """
+        backend = cls()
+        backend.set_connection_params(params)
+        return backend
+
+    def serialized_connection_params(self) -> tuple[bool, Optional[Dict[str, Any]]]:
+        """Return ``(True, params)`` for picklable backends."""
+
+        return True, self.get_connection_params()
+
+    def get_connection_params(self) -> Optional[Dict[str, Any]]:
+        """
+        Return connection parameters for worker process reconnection.
+
+        Returns:
+            Dictionary of connection parameters (host, port, username, etc.)
+            or None if no connection parameters are available.
+
+        Note:
+            Passwords should NOT be included in connection params.
+            They should be retrieved from environment variables in the worker.
+        """
+        return None
+
+    @abstractmethod
+    def set_connection_params(self, params: Optional[Dict[str, Any]]) -> None:
+        """
+        Set connection parameters (used during unpickling).
+
+        Args:
+            params: Dictionary of connection parameters or None
+        """
+        pass
 
 
 class DataSink(BackendBase):
@@ -462,7 +486,6 @@ class DataSource(BackendBase):
         """
         pass
 
-    @abstractmethod
     def load_batch(self, file_paths: List[Union[str, Path]], **kwargs) -> List[Any]:
         """
         Load multiple files in a single batch operation.
@@ -476,7 +499,7 @@ class DataSource(BackendBase):
             TypeError: If any file_path is not a valid type
             ValueError: If any data cannot be loaded
         """
-        pass
+        return [self.load(file_path, **kwargs) for file_path in file_paths]
 
     @abstractmethod
     def list_files(
@@ -600,19 +623,6 @@ class VirtualBackend(DataSink):
         """
         pass
 
-    @property
-    def requires_filesystem_validation(self) -> bool:
-        """
-        Whether this backend requires filesystem validation.
-
-        Virtual backends return False - they don't have real filesystem paths.
-        Real backends return True - they need path validation.
-
-        Returns:
-            False for virtual backends
-        """
-        return False
-
 
 class ReadOnlyBackend(DataSource):
     """
@@ -627,14 +637,10 @@ class ReadOnlyBackend(DataSource):
     Concrete implementations are automatically registered via AutoRegisterMeta.
     """
 
-    @property
-    def requires_filesystem_validation(self) -> bool:
-        """
-        Whether this backend requires filesystem validation.
+    def is_dir(self, path: Union[str, Path]) -> bool:
+        """Return False by default for direct read-only address backends."""
 
-        Returns:
-            False for virtual/remote backends, True for local filesystem
-        """
+        del path
         return False
 
     # Inherits all abstract methods from DataSource:
@@ -665,6 +671,41 @@ class StorageBackend(DataSource, DataSink):
             True for real filesystem backends (default for StorageBackend)
         """
         return True
+
+    @abstractmethod
+    def ensure_directory(self, directory: Union[str, Path]) -> Any:
+        """Ensure ``directory`` exists in this storage backend."""
+
+    @abstractmethod
+    def delete(self, path: Union[str, Path]) -> None:
+        """Delete a file or directory at ``path``."""
+
+    @abstractmethod
+    def delete_all(self, path: Union[str, Path]) -> None:
+        """Recursively delete ``path`` and its contents."""
+
+    @abstractmethod
+    def move(self, src: Union[str, Path], dst: Union[str, Path]) -> None:
+        """Move ``src`` to ``dst`` within this backend."""
+
+    @abstractmethod
+    def copy(self, src: Union[str, Path], dst: Union[str, Path]) -> None:
+        """Copy ``src`` to ``dst`` within this backend."""
+
+    def create_symlink(
+        self,
+        source: Union[str, Path],
+        link_name: Union[str, Path],
+        overwrite: bool = False,
+    ) -> None:
+        """Create a symbolic link at ``link_name`` pointing to ``source``."""
+        del source, link_name, overwrite
+        raise NotImplementedError(f"{type(self).__name__} does not support symlinks.")
+
+    def stat(self, path: Union[str, Path]) -> Dict[str, Any]:
+        """Return backend-owned metadata describing ``path``."""
+        del path
+        raise NotImplementedError(f"{type(self).__name__} does not support stat.")
 
     def exists(self, path: Union[str, Path]) -> bool:
         """

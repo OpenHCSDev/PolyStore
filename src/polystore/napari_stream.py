@@ -40,6 +40,11 @@ class NapariStreamingBackend(StreamingBackend):
     VIEWER_TYPE = 'napari'
     SHM_PREFIX = 'napari_'
 
+    def cleanup_connections(self) -> None:
+        """Preserve open Napari viewer windows during connection-only cleanup."""
+
+        return None
+
     def _prepare_shapes_data(
         self,
         data: RoiStreamPayload,

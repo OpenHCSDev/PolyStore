@@ -11,10 +11,10 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Mapping
-from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from polystore.backend_registry import STORAGE_BACKENDS
 from .base import (
     BackendBase,
     DataSink,
@@ -23,6 +23,7 @@ from .base import (
     ImageSamplingResult,
     PicklableBackend,
 )
+from polystore.constants import Backend
 
 if TYPE_CHECKING:
     import numpy as np
@@ -79,15 +80,15 @@ class FileManager:
     def __getstate__(self) -> dict[str, Any]:
         picklable_backends = {}
         for backend_key, backend_instance in self.registry.items():
-            if isinstance(backend_instance, PicklableBackend):
-                picklable_backends[backend_key] = backend_instance.get_connection_params()
+            is_picklable, params = backend_instance.serialized_connection_params()
+            if is_picklable:
+                picklable_backends[backend_key] = params
         return {
             "registered_backend_keys": tuple(self.registry),
             "picklable_backends": picklable_backends,
         }
 
     def __setstate__(self, state: dict[str, Any]) -> None:
-        from .backend_registry import STORAGE_BACKENDS
 
         STORAGE_BACKENDS._discover()
         registered_keys = tuple(state["registered_backend_keys"])
@@ -111,9 +112,7 @@ class FileManager:
 
     def register_backend(self, name: str, backend: BackendBase) -> None:
         """Register one backend in this execution-local registry and rebind it."""
-        if isinstance(name, Enum):
-            name = name.value
-        normalized_name = str(name).strip().lower()
+        normalized_name = Backend.normalize_name(name)
         if not normalized_name:
             raise ValueError("Backend name cannot be empty.")
         self.registry[normalized_name] = backend
@@ -121,8 +120,7 @@ class FileManager:
 
     def _bind_registry(self) -> None:
         for backend in self.registry.values():
-            if isinstance(backend, BackendBase):
-                backend.bind_registry(self.registry)
+            backend.bind_registry(self.registry)
 
     def _get_backend(self, backend_name: str) -> BackendBase:
         """
@@ -150,9 +148,7 @@ class FileManager:
         # Normalize backend name
         if backend_name is None:
             raise StorageResolutionError("Backend name must be provided")
-        if isinstance(backend_name, Enum):
-            backend_name = backend_name.value
-        backend_name = str(backend_name).lower()
+        backend_name = Backend.normalize_name(backend_name)
 
         try:
             # Get the backend instance from the registry dictionary
@@ -867,9 +863,12 @@ class FileManager:
         try:
             backend_instance = self._get_backend(backend)
             return backend_instance.is_file(path)
-        except Exception:
-            # Return False for any error (file not found, is a directory, backend issues)
+        except (FileNotFoundError, IsADirectoryError, NotADirectoryError):
             return False
+        except Exception as e:
+            raise StorageResolutionError(
+                f"Failed to check if {path} is a file with backend '{backend}'"
+            ) from e
 
     def is_dir(self, path: str | Path, backend: str) -> bool:
         """
@@ -910,6 +909,9 @@ class FileManager:
         try:
             backend_instance = self._get_backend(backend)
             return backend_instance.is_symlink(str(path))
-        except Exception:
-            # Return False for any error (file not found, not a symlink, backend issues)
+        except (FileNotFoundError, NotADirectoryError):
             return False
+        except Exception as e:
+            raise StorageResolutionError(
+                f"Failed to check if {path} is a symlink with backend '{backend}'"
+            ) from e

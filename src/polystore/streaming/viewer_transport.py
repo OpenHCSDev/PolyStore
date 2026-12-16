@@ -15,7 +15,7 @@ from typing import (
 )
 
 from metaclass_registry import AutoRegisterMeta
-from zmqruntime.config import TransportMode, ZMQConfig
+from zmqruntime.config import ZMQConfig
 from zmqruntime.viewer_protocol import (
     ViewerBatchContextWireField,
     ViewerBatchDisplayPayload,
@@ -99,7 +99,7 @@ class ViewerTransportConfigSelection(ABC, metaclass=AutoRegisterMeta):
     registry_key: ClassVar[str | None] = None
 
     @classmethod
-    def select(cls, value) -> "ViewerTransportConfigSelection":
+    def select(cls, value) -> ViewerTransportConfigSelection:
         if isinstance(value, cls):
             return value
         for selection_type in cls.__registry__.values():
@@ -116,7 +116,7 @@ class ViewerTransportConfigSelection(ABC, metaclass=AutoRegisterMeta):
 
     @classmethod
     @abstractmethod
-    def from_raw(cls, value) -> "ViewerTransportConfigSelection":
+    def from_raw(cls, value) -> ViewerTransportConfigSelection:
         """Adapt the raw value into a concrete transport-config selection."""
 
     @abstractmethod
@@ -135,7 +135,7 @@ class DefaultViewerTransportConfig(ViewerTransportConfigSelection):
         return value is None
 
     @classmethod
-    def from_raw(cls, value) -> "DefaultViewerTransportConfig":
+    def from_raw(cls, value) -> DefaultViewerTransportConfig:
         return cls()
 
     def resolve(self, default_transport_config: ZMQConfig) -> ZMQConfig:
@@ -155,7 +155,7 @@ class ExplicitViewerTransportConfig(ViewerTransportConfigSelection):
         return isinstance(value, ZMQConfig)
 
     @classmethod
-    def from_raw(cls, value) -> "ExplicitViewerTransportConfig":
+    def from_raw(cls, value) -> ExplicitViewerTransportConfig:
         return cls(value)
 
     def resolve(self, default_transport_config: ZMQConfig) -> ZMQConfig:
@@ -276,14 +276,14 @@ class ViewerStreamProducer:
     def from_identity(
         cls,
         identity: StreamProducerIdentity,
-    ) -> "ViewerStreamProducer":
+    ) -> ViewerStreamProducer:
         return cls(identities=(identity,))
 
     @classmethod
     def from_identities(
         cls,
         identities: Sequence[StreamProducerIdentity],
-    ) -> "ViewerStreamProducer":
+    ) -> ViewerStreamProducer:
         return cls(identities=tuple(identities))
 
     def identity_for_item(self, index: int) -> StreamProducerIdentity:
@@ -300,7 +300,7 @@ class ViewerStreamProducer:
         self,
         indices: Sequence[int],
         total_item_count: int,
-    ) -> "ViewerStreamProducer":
+    ) -> ViewerStreamProducer:
         """Return producer identities aligned to one exact batch subset."""
         if type(total_item_count) is not int or total_item_count <= 0:
             raise ValueError("Viewer stream total item count must be a positive integer.")
@@ -327,7 +327,7 @@ class ViewerStreamProducer:
     def batch_item_payload(
         self,
         *,
-        stream_source: "ViewerStreamSource",
+        stream_source: ViewerStreamSource,
         item_payload: ViewerWireMapping,
         streaming_data_type: StreamingDataType,
         file_path: str | Path,
@@ -457,7 +457,7 @@ class ViewerStreamRequest(ViewerStreamMessageContext):
         source: ViewerStreamSource,
         producer: ViewerStreamProducer,
         transport_config: ViewerTransportConfigSelection = DefaultViewerTransportConfig(),
-    ) -> "ViewerStreamRequest":
+    ) -> ViewerStreamRequest:
         return cls(
             viewer_transport=viewer_transport,
             display_config=display_config,
@@ -467,18 +467,6 @@ class ViewerStreamRequest(ViewerStreamMessageContext):
             message_extra=message_context.message_extra,
             images_dir=message_context.images_dir,
         )
-
-    @property
-    def host(self) -> str:
-        return self.viewer_transport.host
-
-    @property
-    def port(self) -> int:
-        return self.viewer_transport.port
-
-    @property
-    def transport_mode(self) -> TransportMode:
-        return self.viewer_transport.transport_mode
 
     @property
     def display_semantics(self) -> ViewerStreamDisplaySemantics:
@@ -501,7 +489,7 @@ class ViewerStreamBackendKwargs:
     def from_kwargs(
         cls,
         kwargs: ViewerStreamKwargPayloadMapping,
-    ) -> "ViewerStreamBackendKwargs":
+    ) -> ViewerStreamBackendKwargs:
         expected = frozenset((ViewerStreamKwarg.STREAM_REQUEST.value,))
         actual = frozenset(kwargs)
         if actual != expected:
@@ -517,7 +505,7 @@ class ViewerStreamBackendKwargs:
     def with_item_fields(
         self,
         item_fields: ViewerWireMapping,
-    ) -> "ViewerStreamBackendKwargs":
+    ) -> ViewerStreamBackendKwargs:
         """Return this stream request with fields shared by every batch item."""
 
         stream_request = self.stream_request
@@ -534,7 +522,7 @@ class ViewerStreamBackendKwargs:
         self,
         component_metadata: ViewerWireMapping,
         item_fields: ViewerWireMapping,
-    ) -> "ViewerStreamBackendKwargs":
+    ) -> ViewerStreamBackendKwargs:
         """Return metadata and declared fields for one streamed item."""
         stream_request = self.with_item_fields(item_fields).stream_request
         source = replace(

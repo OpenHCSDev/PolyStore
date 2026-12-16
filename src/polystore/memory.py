@@ -15,6 +15,8 @@ import logging
 from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List, Optional, Set, Union
 
+from arraybridge import HOST, ArrayLibrary
+
 from .base import StorageBackend
 from .constants import Backend
 from .exceptions import StorageResolutionError
@@ -69,9 +71,6 @@ class MemoryStorageBackend(StorageBackend):
             return path
 
         path_obj = Path(path)
-
-        if bypass_normalization:
-            return path_obj.as_posix()
 
         # Store paths as-is - no forced relative conversion
         # This preserves absolute paths which are needed for cross-backend operations
@@ -543,81 +542,31 @@ class MemoryStorageBackend(StorageBackend):
                 if value is not None:
                     files_to_delete.append(key)
 
-                    # Check if this is a GPU object that needs explicit cleanup
+                    # Log accelerator-backed array entries via ArrayLibrary before removal.
                     if self._is_gpu_object(value):
                         gpu_objects_found += 1
-                        self._explicit_gpu_delete(value, key)
 
             # Delete all file entries from memory store
             for key in files_to_delete:
                 del self._memory_store[key]
 
-            logger.debug(f"Cleared {len(files_to_delete)} files from memory backend (including {gpu_objects_found} GPU objects), "
-                        f"preserved {len(self._memory_store)} directories")
+            logger.debug(
+                f"Cleared {len(files_to_delete)} files from memory backend "
+                f"(including {gpu_objects_found} GPU objects), "
+                f"preserved {len(self._memory_store)} directories"
+            )
 
         except Exception as e:
             raise StorageResolutionError("Failed to clear files from memory store") from e
 
-    def _is_gpu_object(self, obj: Any) -> bool:
-        """
-        Check if an object is a GPU tensor/array that needs explicit cleanup.
-
-        Args:
-            obj: Object to check
-
-        Returns:
-            True if object is a GPU tensor/array
-        """
+    @staticmethod
+    def _is_gpu_object(obj: Any) -> bool:
+        """Return whether ``obj`` is a registered array residing on an accelerator device."""
         try:
-            # Check for PyTorch tensors on GPU
-            if hasattr(obj, 'device') and hasattr(obj, 'is_cuda'):
-                if obj.is_cuda:
-                    return True
-
-            # Check for CuPy arrays
-            if hasattr(obj, '__class__') and 'cupy' in str(type(obj)):
-                return True
-
-            # Check for other GPU arrays by device attribute
-            if hasattr(obj, 'device') and hasattr(obj.device, 'type'):
-                if 'cuda' in str(obj.device.type).lower() or 'gpu' in str(obj.device.type).lower():
-                    return True
-
+            library = ArrayLibrary.of(obj)
+        except ValueError:
             return False
-        except Exception:
-            # If we can't determine, assume it's not a GPU object
-            return False
-
-    def _explicit_gpu_delete(self, obj: Any, key: str) -> None:
-        """
-        Explicitly delete a GPU object and clear its memory.
-
-        Args:
-            obj: GPU object to delete
-            key: Memory backend key for logging
-        """
-        try:
-            # For PyTorch tensors
-            if hasattr(obj, 'device') and hasattr(obj, 'is_cuda') and obj.is_cuda:
-                device_id = obj.device.index if obj.device.index is not None else 0
-                # Move to CPU first to free GPU memory, then delete
-                obj_cpu = obj.cpu()
-                del obj_cpu
-                logger.debug(f"🔥 EXPLICIT GPU DELETE: PyTorch tensor {key} on device {device_id}")
-                return
-
-            # For CuPy arrays
-            if hasattr(obj, '__class__') and 'cupy' in str(type(obj)):
-                # CuPy arrays are automatically freed when deleted
-                logger.debug(f"🔥 EXPLICIT GPU DELETE: CuPy array {key}")
-                return
-
-            # For other GPU objects
-            if hasattr(obj, 'device'):
-                logger.debug(f"🔥 EXPLICIT GPU DELETE: GPU object {key} on device {obj.device}")
-
-        except Exception as e:
-            logger.warning(f"Failed to explicitly delete GPU object {key}: {e}")
+        return library.device_of(obj) != HOST
 
 class MemorySymlink:
     def __init__(self, target: str):

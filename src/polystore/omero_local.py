@@ -26,6 +26,7 @@ from .omero_address import (
 )
 from .omero_tables import OMERO_TABLE_SERVICE, OMEROTableColumnType
 from .omero_text import OMEROTextFormat
+from polystore.roi import ROI
 
 logger = logging.getLogger(__name__)
 
@@ -510,7 +511,6 @@ class OMEROLocalBackend(VirtualBackend, PicklableBackend):
     @staticmethod
     def _is_roi_payload(data: Any) -> bool:
         """Return whether one payload uses OMERO's ROI save path."""
-        from .roi import ROI
 
         return isinstance(data, list) and bool(data) and isinstance(data[0], ROI)
 
@@ -724,24 +724,17 @@ class OMEROLocalBackend(VirtualBackend, PicklableBackend):
         image_name = output_path.stem
 
         # Get dimensions
-        if data.ndim == 3:
-            sizeZ, sizeY, sizeX = data.shape
-            sizeC, sizeT = 1, 1
-        elif data.ndim == 4:
-            sizeZ, sizeC, sizeY, sizeX = data.shape
-            sizeT = 1
-        else:
+        if data.ndim not in (3, 4):
             raise ValueError(f"Data must be 3D or 4D, got {data.shape}")
+        volume = data[:, None, :, :] if data.ndim == 3 else data
+        sizeZ, sizeC, sizeY, sizeX = volume.shape
+        sizeT = 1
 
         # Plane generator
         def planes():
-            if data.ndim == 3:
-                for z in range(sizeZ):
-                    yield data[z]
-            else:
-                for z in range(sizeZ):
-                    for c in range(sizeC):
-                        yield data[z, c]
+            for z in range(sizeZ):
+                for c in range(sizeC):
+                    yield volume[z, c]
 
         # Create image
         new_image = conn.createImageFromNumpySeq(
@@ -1171,7 +1164,6 @@ class OMEROLocalBackend(VirtualBackend, PicklableBackend):
         import omero.model
         from omero.rtypes import rdouble, rstring
 
-        from .roi import EllipseShape, PointShape, PolygonShape, PolylineShape
 
         conn = self._get_connection(**kwargs)
 
@@ -1236,59 +1228,12 @@ class OMEROLocalBackend(VirtualBackend, PicklableBackend):
 
                 # Add shapes to ROI
                 for shape in roi.shapes:
-                    if isinstance(shape, PolygonShape):
-                        # Create OMERO polygon
-                        polygon = omero.model.PolygonI()
-
-                        # Convert coordinates to OMERO format (comma-separated string)
-                        # OMERO expects "x1,y1 x2,y2 x3,y3 ..."
-                        points_str = " ".join([f"{x},{y}" for y, x in shape.coordinates])
-                        polygon.setPoints(rstring(points_str))
-
-                        # Set metadata
-                        if "label" in roi.metadata:
-                            polygon.setTextValue(rstring(str(roi.metadata["label"])))
-
-                        omero_roi.addShape(polygon)
-
-                    elif isinstance(shape, PolylineShape):
-                        # Create OMERO polyline
-                        polyline = omero.model.PolylineI()
-
-                        # Convert coordinates to OMERO format (comma-separated string)
-                        # OMERO expects "x1,y1 x2,y2 x3,y3 ..."
-                        points_str = " ".join([f"{x},{y}" for y, x in shape.coordinates])
-                        polyline.setPoints(rstring(points_str))
-
-                        # Set metadata
-                        if "label" in roi.metadata:
-                            polyline.setTextValue(rstring(str(roi.metadata["label"])))
-
-                        omero_roi.addShape(polyline)
-
-                    elif isinstance(shape, EllipseShape):
-                        # Create OMERO ellipse
-                        ellipse = omero.model.EllipseI()
-                        ellipse.setX(rdouble(shape.center_x))
-                        ellipse.setY(rdouble(shape.center_y))
-                        ellipse.setRadiusX(rdouble(shape.radius_x))
-                        ellipse.setRadiusY(rdouble(shape.radius_y))
-
-                        if "label" in roi.metadata:
-                            ellipse.setTextValue(rstring(str(roi.metadata["label"])))
-
-                        omero_roi.addShape(ellipse)
-
-                    elif isinstance(shape, PointShape):
-                        # Create OMERO point
-                        point = omero.model.PointI()
-                        point.setX(rdouble(shape.x))
-                        point.setY(rdouble(shape.y))
-
-                        if "label" in roi.metadata:
-                            point.setTextValue(rstring(str(roi.metadata["label"])))
-
-                        omero_roi.addShape(point)
+                    omero_shape = shape.to_omero_shape(omero.model, rstring, rdouble)
+                    if omero_shape is None:
+                        continue
+                    if "label" in roi.metadata:
+                        omero_shape.setTextValue(rstring(str(roi.metadata["label"])))
+                    omero_roi.addShape(omero_shape)
 
                 # Save ROI to OMERO
                 if omero_roi.sizeOfShapes() > 0:

@@ -52,7 +52,7 @@ class StreamProducerIdentity:
         pipeline_position: int | None,
         step_scope_id: str | None = None,
         artifact_kind: str | None = None,
-    ) -> "StreamProducerIdentity":
+    ) -> StreamProducerIdentity:
         """Build identity for one pipeline-produced stream output."""
         return cls(
             origin=StreamProducerOrigin.PIPELINE.value,
@@ -70,7 +70,7 @@ class StreamProducerIdentity:
         cls,
         kind: FixedStreamProducerIdentityKind,
         output_key: str,
-    ) -> "StreamProducerIdentity":
+    ) -> StreamProducerIdentity:
         """Build identity for producer kinds whose origin owns the output kind."""
         return cls(
             origin=kind.value,
@@ -82,8 +82,8 @@ class StreamProducerIdentity:
     @classmethod
     def from_payload(
         cls,
-        payload: "StreamProducerIdentity | StreamProducerPayloadMapping",
-    ) -> "StreamProducerIdentity":
+        payload: StreamProducerIdentity | StreamProducerPayloadMapping,
+    ) -> StreamProducerIdentity:
         if isinstance(payload, cls):
             return payload
         if not isinstance(payload, Mapping):

@@ -57,7 +57,7 @@ class WindowProjectionSource(Generic[WindowProjectionItemT]):
     def from_wire_payload(
         cls,
         payload: Mapping[str, ViewerWireValue],
-    ) -> "WindowProjectionSource[dict[str, ViewerWireValue]]":
+    ) -> WindowProjectionSource[dict[str, ViewerWireValue]]:
         window_payload = dict(payload)
         return WindowProjectionSource.from_item(window_payload, window_payload)
 
@@ -65,14 +65,14 @@ class WindowProjectionSource(Generic[WindowProjectionItemT]):
     def from_wire_payloads(
         cls,
         payloads: Sequence[Mapping[str, ViewerWireValue]],
-    ) -> list["WindowProjectionSource[dict[str, ViewerWireValue]]"]:
+    ) -> list[WindowProjectionSource[dict[str, ViewerWireValue]]]:
         return [cls.from_wire_payload(payload) for payload in payloads]
 
     @classmethod
     def from_payload_providers(
         cls,
         items: Sequence[WindowProjectionProviderT],
-    ) -> list["WindowProjectionSource[WindowProjectionProviderT]"]:
+    ) -> list[WindowProjectionSource[WindowProjectionProviderT]]:
         return [WindowProjectionSource.from_item(item, item.window_projection_payload()) for item in items]
 
     @classmethod
@@ -80,7 +80,7 @@ class WindowProjectionSource(Generic[WindowProjectionItemT]):
         cls,
         item: WindowProjectionItemT,
         payload: Mapping[str, ViewerWireValue],
-    ) -> "WindowProjectionSource[WindowProjectionItemT]":
+    ) -> WindowProjectionSource[WindowProjectionItemT]:
         metadata = cls._required_mapping(
             payload,
             ViewerBatchItemWireField.METADATA.value,

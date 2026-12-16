@@ -85,7 +85,7 @@ class FijiStreamingBackend(StreamingBackend):
         logger.info(
             "📤 FIJI BACKEND: Sending batch message with %d items to port %s: %s",
             len(built_batch.batch_images),
-            stream_request.port,
+            stream_request.viewer_transport.port,
             type_counts,
         )
 
@@ -122,7 +122,7 @@ class FijiStreamingBackend(StreamingBackend):
             request.streaming_data_type,
             request.item_path.value,
         )
-        if request.streaming_data_type == StreamingDataType.SHAPES:
+        if request.streaming_data_type.uses_fiji_roi_payload:
             logger.info(
                 "🔍 FIJI BACKEND: Preparing ROI data for %s",
                 request.item_path.value,

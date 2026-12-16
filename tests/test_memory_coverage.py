@@ -344,48 +344,12 @@ class TestMemoryClearFilesOnly:
         assert self.backend.is_dir("/base/sub1")
         assert self.backend.is_dir("/base/sub2")
 
-    @patch.object(MemoryBackend, "_is_gpu_object", return_value=True)
-    @patch.object(MemoryBackend, "_explicit_gpu_delete")
-    def test_clear_files_only_gpu_cleanup(self, mock_gpu_delete, mock_is_gpu):
-        """Test clear_files_only calls GPU cleanup for GPU objects."""
-        # Create mock GPU object
-        mock_gpu_obj = Mock()
-        self.backend._memory_store["/base/gpu_tensor.pt"] = mock_gpu_obj
-
-        self.backend.clear_files_only()
-
-        # Verify GPU cleanup was attempted
-        mock_gpu_delete.assert_called_once()
-
 
 class TestMemoryIsGPUObject:
-    """Test GPU object detection."""
+    """Test GPU object detection via ArrayLibrary."""
 
     def setup_method(self):
         self.backend = MemoryBackend()
-
-    def test_is_gpu_object_pytorch_cuda(self):
-        """Test detection of PyTorch GPU tensor."""
-        mock_tensor = Mock()
-        mock_tensor.device = Mock()
-        mock_tensor.is_cuda = True
-
-        assert self.backend._is_gpu_object(mock_tensor) is True
-
-    def test_is_gpu_object_cupy_array(self):
-        """Test detection of CuPy array."""
-        mock_cupy = Mock()
-        mock_cupy.__class__ = Mock()
-        # Mock the type string to contain 'cupy'
-        type(mock_cupy).__name__ = "ndarray"
-
-        # Create a side effect that returns True for string check
-        with patch(
-            "builtins.str", side_effect=lambda x: "cupy" if x is type(mock_cupy) else str(x)
-        ):
-            result = self.backend._is_gpu_object(mock_cupy)
-            # Result depends on the mock setup, but method shouldn't crash
-            assert isinstance(result, bool)
 
     def test_is_gpu_object_cpu_array(self):
         """Test detection of CPU array."""

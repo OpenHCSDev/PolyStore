@@ -259,42 +259,46 @@ class ImageJRuntimeLaunch:
                 os.environ["PATH"] = previous_path
 
 
+_X86_64_MACHINES = frozenset({"x86_64", "amd64"})
+_ARM64_MACHINES = frozenset({"aarch64", "arm64"})
+
+
 class FijiBundleAsset(Enum):
     """Official Fiji bundle selected by its own host-platform declaration."""
 
     LINUX_X86_64 = (
         frozenset({"linux"}),
-        frozenset({"x86_64", "amd64"}),
+        _X86_64_MACHINES,
         "fiji-latest-linux64-jdk.zip",
         "3330b1b9a6e5dfd0606297cb2e9c4774ff4708782bc185e34d409358ec1faa5e",
     )
     LINUX_ARM64 = (
         frozenset({"linux"}),
-        frozenset({"aarch64", "arm64"}),
+        _ARM64_MACHINES,
         "fiji-latest-linux-arm64-jdk.zip",
         "00d24ea9e3268150d0bebba22aa4635dbaabb325252511ddb546c07def45e73a",
     )
     MACOS_X86_64 = (
         frozenset({"darwin"}),
-        frozenset({"x86_64", "amd64"}),
+        _X86_64_MACHINES,
         "fiji-latest-macos64-jdk.zip",
         "b82046df1ac8d270c8ff5b358c7d58e5eace9bbfca836a4ce681459e5fc543b6",
     )
     MACOS_ARM64 = (
         frozenset({"darwin"}),
-        frozenset({"aarch64", "arm64"}),
+        _ARM64_MACHINES,
         "fiji-latest-macos-arm64-jdk.zip",
         "e66a395160b5affc0c2328accb4782918703918c4b7391a79cfc7300299fea72",
     )
     WINDOWS_X86_64 = (
         frozenset({"windows"}),
-        frozenset({"x86_64", "amd64"}),
+        _X86_64_MACHINES,
         "fiji-latest-win64-jdk.zip",
         "5267fc8470c4f87cb948848898cc0dc62f74b69a78f3abf2a8643fe3a4af6c4a",
     )
     WINDOWS_ARM64 = (
         frozenset({"windows"}),
-        frozenset({"aarch64", "arm64"}),
+        _ARM64_MACHINES,
         "fiji-latest-win-arm64-jdk.zip",
         "76746beb534408e6e3ce88ff0d8cd86b98f702e6bbf10e780740214937acb2fd",
     )
