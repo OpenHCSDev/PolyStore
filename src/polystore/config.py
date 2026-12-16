@@ -158,35 +158,25 @@ class ZarrLayout(ABC):
         every chunk is its own object."""
         return None
 
-    @abstractmethod
     def output_format(self):
         """The OME-NGFF format declaration that can describe this layout."""
-
-    @abstractmethod
-    def codec_arguments(self, factory: ZarrCompressorFactory, level: int) -> dict[str, object]:
-        """The ``create_array`` compression arguments in this layout's Zarr format."""
-
-
-class ZarrV2Layout(ZarrLayout):
-    """Zarr v2 / OME-NGFF 0.4: one object per chunk, numcodecs compressors."""
-
-    def output_format(self):
         from ome_zarr.format import FormatV04
 
         return FormatV04()
 
     def codec_arguments(self, factory: ZarrCompressorFactory, level: int) -> dict[str, object]:
+        """The ``create_array`` compression arguments in this layout's Zarr format."""
         return {"compressor": factory.create(level, shuffle=True)}
 
 
-class WholeWellLayout(ZarrV2Layout):
+class WholeWellLayout(ZarrLayout):
     """One chunk for the whole well: optimal for batch I/O."""
 
     def chunks(self, shape: tuple[int, ...]) -> tuple[int, ...]:
         return shape
 
 
-class PlaneLayout(ZarrV2Layout):
+class PlaneLayout(ZarrLayout):
     """Each original plane is compressed separately, whatever the leading axes."""
 
     def chunks(self, shape: tuple[int, ...]) -> tuple[int, ...]:

@@ -7,7 +7,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from .imagej_distribution import FIJI_IMAGEJ_DISTRIBUTION, ImageJDistributionABC
+from polystore.imagej_distribution import FIJI_IMAGEJ_DISTRIBUTION, FijiArchiveDistribution
 
 logger = logging.getLogger(__name__)
 
@@ -20,7 +20,7 @@ class ImageJRuntimeUnavailableError(RuntimeError):
 class ImageJRuntimePolicy:
     """Own an ImageJ distribution, bundled Java requirement, and process lifecycle."""
 
-    distribution: ImageJDistributionABC
+    distribution: FijiArchiveDistribution
     java_version: str
     initialization_retry_delays_seconds: tuple[float, ...] = ()
 

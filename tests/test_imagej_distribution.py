@@ -18,7 +18,6 @@ from polystore.imagej_distribution import (
     ImageJDistributionUnavailableError,
     ImageJRuntimeArchive,
     ImageJRuntimeLaunch,
-    ImageJRuntimeOverlay,
 )
 
 
@@ -117,7 +116,7 @@ def test_runtime_overlay_owns_verified_materialization(monkeypatch, tmp_path) ->
         "download",
         provide_overlay,
     )
-    overlay = ImageJRuntimeOverlay(
+    overlay = ImageJRuntimeArchive(
         label="test overlay",
         url="https://example.invalid/overlay.zip",
         sha256="1" * 64,

@@ -17,7 +17,6 @@ from typing import (
 from metaclass_registry import AutoRegisterMeta
 from zmqruntime.config import TransportMode, ZMQConfig
 from zmqruntime.viewer_protocol import (
-    ViewerAckPolicy,
     ViewerBatchContextWireField,
     ViewerBatchDisplayPayload,
     ViewerBatchItemPayload,
@@ -163,40 +162,23 @@ class ExplicitViewerTransportConfig(ViewerTransportConfigSelection):
         return self.config
 
 
-@dataclass(frozen=True)
-class ViewerTransportDefaults:
-    """Declared transport defaults shared by viewer streaming backends."""
+DEFAULT_VIEWER_ACK_TIMEOUT_MS = 30_000
 
-    ack_timeout_ms: int = 30_000
 
-    def ack_policy(self, viewer_name: str) -> ViewerAckPolicy:
-        return ViewerAckPolicy(
-            viewer_name=viewer_name,
-            timeout_ms=self.ack_timeout_ms,
+def _validated_component_metadata(
+    value: ViewerWireMapping,
+    *,
+    source_label: str,
+) -> dict[str, ViewerWireValue]:
+    if not isinstance(value, Mapping):
+        raise TypeError(
+            "Viewer stream component metadata must be a mapping "
+            f"for {source_label}; got {type(value).__name__}."
         )
-
-
-class ViewerSourceComponentMetadataPayload(dict[str, ViewerWireValue]):
-    """Validated component metadata payload for one streamed source item."""
-
-    @classmethod
-    def from_mapping(
-        cls,
-        value: ViewerWireMapping,
-        *,
-        source_label: str,
-    ) -> "ViewerSourceComponentMetadataPayload":
-        if not isinstance(value, Mapping):
-            raise TypeError(
-                "Viewer stream component metadata must be a mapping "
-                f"for {source_label}; got {type(value).__name__}."
-            )
-        return cls(
-            ViewerWirePayload.mapping(
-                value,
-                context=f"viewer stream component metadata for {source_label}",
-            )
-        )
+    return ViewerWirePayload.mapping(
+        value,
+        context=f"viewer stream component metadata for {source_label}",
+    )
 
 
 class ViewerStreamSourceMetadata(ABC, metaclass=AutoRegisterMeta):
@@ -211,7 +193,7 @@ class ViewerStreamSourceMetadata(ABC, metaclass=AutoRegisterMeta):
         self,
         file_path: str | Path,
         index: int,
-    ) -> ViewerSourceComponentMetadataPayload:
+    ) -> dict[str, ViewerWireValue]:
         """Return explicit component metadata for one batch item."""
 
 
@@ -226,8 +208,8 @@ class BatchViewerStreamSourceMetadata(ViewerStreamSourceMetadata):
         self,
         file_path: str | Path,
         index: int,
-    ) -> ViewerSourceComponentMetadataPayload:
-        return ViewerSourceComponentMetadataPayload.from_mapping(
+    ) -> dict[str, ViewerWireValue]:
+        return _validated_component_metadata(
             self.component_metadata,
             source_label=f"batch metadata for {file_path!r}",
         )
@@ -244,11 +226,11 @@ class PathMappedViewerStreamSourceMetadata(ViewerStreamSourceMetadata):
         self,
         file_path: str | Path,
         index: int,
-    ) -> ViewerSourceComponentMetadataPayload:
+    ) -> dict[str, ViewerWireValue]:
         path = Path(file_path)
         for key in (str(file_path), path.as_posix(), path.name):
             if key in self.metadata_by_path:
-                return ViewerSourceComponentMetadataPayload.from_mapping(
+                return _validated_component_metadata(
                     self.metadata_by_path[key],
                     source_label=f"path metadata for {file_path!r}",
                 )
@@ -268,13 +250,13 @@ class IndexedViewerStreamSourceMetadata(ViewerStreamSourceMetadata):
         self,
         file_path: str | Path,
         index: int,
-    ) -> ViewerSourceComponentMetadataPayload:
+    ) -> dict[str, ViewerWireValue]:
         if index >= len(self.metadata_by_index):
             raise IndexError(
                 "Viewer stream indexed component metadata has no entry for "
                 f"item {index} at {file_path!r}."
             )
-        return ViewerSourceComponentMetadataPayload.from_mapping(
+        return _validated_component_metadata(
             self.metadata_by_index[index],
             source_label=f"indexed metadata for {file_path!r}",
         )
@@ -344,14 +326,26 @@ class ViewerStreamProducer:
 
     def batch_item_payload(
         self,
-        item_source: "ViewerStreamBatchItemSource",
+        *,
+        stream_source: "ViewerStreamSource",
+        item_payload: ViewerWireMapping,
+        streaming_data_type: StreamingDataType,
+        file_path: str | Path,
+        index: int,
+        image_id: str,
     ) -> ViewerBatchItemPayload:
+        collisions = frozenset(item_payload).intersection(stream_source.item_fields)
+        if collisions:
+            raise ValueError(
+                "Viewer stream source item fields collide with backend payload "
+                f"fields: {sorted(collisions)!r}."
+            )
         return ViewerBatchItemPayload.from_parts(
-            item_payload=item_source.complete_item_payload,
-            data_type=item_source.wire_data_type,
-            metadata=item_source.metadata,
-            producer_identity=self.identity_for_item(item_source.index).to_payload(),
-            image_id=item_source.image_id,
+            item_payload={**item_payload, **stream_source.item_fields},
+            data_type=streaming_data_type.value,
+            metadata=stream_source.metadata.component_metadata_for_item(file_path, index),
+            producer_identity=self.identity_for_item(index).to_payload(),
+            image_id=image_id,
         )
 
 
@@ -365,49 +359,6 @@ class ViewerStreamItemPayload:
     @property
     def wire_data_type(self) -> str:
         return self.streaming_data_type.value
-
-
-@dataclass(frozen=True)
-class ViewerStreamBatchItemSource(ViewerStreamItemPayload):
-    """Declared source payload for one viewer batch item."""
-
-    index: int
-    metadata: ViewerSourceComponentMetadataPayload
-    image_id: str
-    item_fields: ViewerWireMapping
-
-    @property
-    def complete_item_payload(self) -> dict[str, ViewerWireValue]:
-        collisions = frozenset(self.item_payload).intersection(self.item_fields)
-        if collisions:
-            raise ValueError(
-                "Viewer stream source item fields collide with backend payload "
-                f"fields: {sorted(collisions)!r}."
-            )
-        return {**self.item_payload, **self.item_fields}
-
-    @classmethod
-    def from_stream_item(
-        cls,
-        *,
-        stream_source: ViewerStreamSource,
-        item_payload: ViewerWireMapping,
-        streaming_data_type: StreamingDataType,
-        file_path: str | Path,
-        index: int,
-        image_id: str,
-    ) -> ViewerStreamBatchItemSource:
-        return cls(
-            item_payload=item_payload,
-            streaming_data_type=streaming_data_type,
-            index=index,
-            metadata=stream_source.metadata.component_metadata_for_item(
-                file_path,
-                index,
-            ),
-            image_id=image_id,
-            item_fields=stream_source.item_fields,
-        )
 
 
 @dataclass(frozen=True)

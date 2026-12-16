@@ -35,17 +35,6 @@ class WindowProjectionPayloadProvider(ABC):
         """Return the wire payload used for component/window projection."""
 
 
-class WindowItemPayload(dict[str, ViewerWireValue]):
-    """Normalized wire payload retained for one projected window item."""
-
-    @classmethod
-    def from_mapping(
-        cls,
-        payload: Mapping[str, ViewerWireValue],
-    ) -> "WindowItemPayload":
-        return cls(dict(payload))
-
-
 @dataclass(frozen=True, slots=True)
 class GroupedWindowItems(Generic[WindowProjectionItemT]):
     """Items of one batch grouped into windows."""
@@ -68,15 +57,15 @@ class WindowProjectionSource(Generic[WindowProjectionItemT]):
     def from_wire_payload(
         cls,
         payload: Mapping[str, ViewerWireValue],
-    ) -> "WindowProjectionSource[WindowItemPayload]":
-        window_payload = WindowItemPayload.from_mapping(payload)
-        return cls.from_item(window_payload, window_payload)
+    ) -> "WindowProjectionSource[dict[str, ViewerWireValue]]":
+        window_payload = dict(payload)
+        return WindowProjectionSource.from_item(window_payload, window_payload)
 
     @classmethod
     def from_wire_payloads(
         cls,
         payloads: Sequence[Mapping[str, ViewerWireValue]],
-    ) -> list["WindowProjectionSource[WindowItemPayload]"]:
+    ) -> list["WindowProjectionSource[dict[str, ViewerWireValue]]"]:
         return [cls.from_wire_payload(payload) for payload in payloads]
 
     @classmethod
@@ -84,7 +73,7 @@ class WindowProjectionSource(Generic[WindowProjectionItemT]):
         cls,
         items: Sequence[WindowProjectionProviderT],
     ) -> list["WindowProjectionSource[WindowProjectionProviderT]"]:
-        return [cls.from_item(item, item.window_projection_payload()) for item in items]
+        return [WindowProjectionSource.from_item(item, item.window_projection_payload()) for item in items]
 
     @classmethod
     def from_item(
@@ -100,7 +89,7 @@ class WindowProjectionSource(Generic[WindowProjectionItemT]):
             payload,
             ViewerBatchItemWireField.PRODUCER_IDENTITY.value,
         )
-        return cls(
+        return WindowProjectionSource(
             item=item,
             payload=payload,
             metadata=metadata,
