@@ -4,11 +4,10 @@ from dataclasses import dataclass
 
 from napari.layers import Layer
 from zmqruntime.viewer_protocol import ViewerNativeLayerTransform
-from polystore.streaming.receivers.core.layer_inspection import NativeLayerTransformInspectionABC
 
 
 @dataclass(frozen=True, slots=True)
-class NapariNativeLayerTransformInspection(NativeLayerTransformInspectionABC):
+class NapariNativeLayerTransformInspection:
     """Public native Napari Layer properties are the transform authority."""
 
     layer: Layer

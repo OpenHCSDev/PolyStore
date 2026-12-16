@@ -180,12 +180,12 @@ register_cleanup_callback(BioFormatsJavaContext.shutdown_instance)
 
 def java_int(value: Any) -> int | None:
     """Convert nullable Java primitive wrappers to Python int."""
-    return JAVA_SCALAR_PROJECTOR.convert(value, int)
+    return _convert_java_scalar(value, int)
 
 
 def java_float(value: Any) -> float | None:
     """Convert nullable Java numeric wrappers to Python float."""
-    return JAVA_SCALAR_PROJECTOR.convert(value, float)
+    return _convert_java_scalar(value, float)
 
 
 def java_str(value: Any) -> str | None:
@@ -195,45 +195,18 @@ def java_str(value: Any) -> str | None:
     return str(value)
 
 
-def _read_java_value(value: Any) -> Any:
-    return value.value()
-
-
-def _read_java_get_value(value: Any) -> Any:
-    return value.getValue()
-
-
-@dataclass(frozen=True, slots=True)
-class JavaScalarProjector:
-    """Project nullable Java scalar wrappers to Python scalar values."""
-
-    readers: tuple[Callable[[Any], Any], ...]
-
-    def unwrap(self, value: Any) -> Any:
-        for reader in self.readers:
-            try:
-                return reader(value)
-            except AttributeError:
-                continue
-        return value
-
-    def convert(
-        self,
-        value: Any,
-        converter: Callable[[Any], Any],
-    ) -> Any | None:
-        """Convert one nullable Java scalar after wrapper unwrapping."""
-        if value is None:
-            return None
-        return converter(self.unwrap(value))
-
-
-JAVA_SCALAR_PROJECTOR = JavaScalarProjector(
-    readers=(
-        _read_java_value,
-        _read_java_get_value,
-    )
-)
+def _convert_java_scalar(
+    value: Any,
+    converter: Callable[[Any], Any],
+) -> Any | None:
+    """Convert one nullable Java scalar after unwrapping .value()/.getValue()."""
+    if value is None:
+        return None
+    for attr in ("value", "getValue"):
+        reader = getattr(value, attr, None)
+        if callable(reader):
+            return converter(reader())
+    return converter(value)
 
 
 def load_bioformats_plane(
@@ -254,7 +227,8 @@ def load_bioformats_plane(
                 "OpenHCS scalar channel planes."
             )
         raw = bytes(reader.openBytes(plane_index))
-        dtype = PixelDtypeCatalog.from_format_tools(context.FormatTools).dtype(
+        dtype = _bioformats_pixel_dtype(
+            context.FormatTools,
             pixel_type=int(reader.getPixelType()),
             little_endian=bool(reader.isLittleEndian()),
         )
@@ -298,7 +272,8 @@ def sample_bioformats_plane(
         requested_height, requested_width = request.shape_yx
         height = max(0, min(resolution_shape[0], y + requested_height) - y)
         width = max(0, min(resolution_shape[1], x + requested_width) - x)
-        dtype = PixelDtypeCatalog.from_format_tools(context.FormatTools).dtype(
+        dtype = _bioformats_pixel_dtype(
+            context.FormatTools,
             pixel_type=int(reader.getPixelType()),
             little_endian=bool(reader.isLittleEndian()),
         )
@@ -353,43 +328,27 @@ def _select_bioformats_resolution(
     return selected
 
 
-@dataclass(frozen=True, slots=True)
-class PixelDtypeSpec:
-    """NumPy dtype projection for one Bio-Formats pixel type."""
-
-    key: int
-    dtype_code: str
-    endian_sensitive: bool = True
-
-    def dtype(self, *, little_endian: bool) -> np.dtype:
-        if not self.endian_sensitive:
-            return np.dtype(self.dtype_code)
-        endian = "<" if little_endian else ">"
-        return np.dtype(endian + self.dtype_code)
-
-
-@dataclass(frozen=True, slots=True)
-class PixelDtypeCatalog:
-    """Authoritative Bio-Formats pixel-type to NumPy dtype mapping."""
-
-    specs_by_key: dict[int, PixelDtypeSpec]
-
-    @classmethod
-    def from_format_tools(cls, format_tools: Any) -> PixelDtypeCatalog:
-        specs = (
-            PixelDtypeSpec(int(format_tools.INT8), "i1", endian_sensitive=False),
-            PixelDtypeSpec(int(format_tools.UINT8), "u1", endian_sensitive=False),
-            PixelDtypeSpec(int(format_tools.INT16), "i2"),
-            PixelDtypeSpec(int(format_tools.UINT16), "u2"),
-            PixelDtypeSpec(int(format_tools.INT32), "i4"),
-            PixelDtypeSpec(int(format_tools.UINT32), "u4"),
-            PixelDtypeSpec(int(format_tools.FLOAT), "f4"),
-            PixelDtypeSpec(int(format_tools.DOUBLE), "f8"),
-        )
-        return cls({spec.key: spec for spec in specs})
-
-    def dtype(self, *, pixel_type: int, little_endian: bool) -> np.dtype:
-        try:
-            return self.specs_by_key[pixel_type].dtype(little_endian=little_endian)
-        except KeyError as exc:
-            raise ValueError(f"Unsupported Bio-Formats pixel type: {pixel_type}") from exc
+def _bioformats_pixel_dtype(
+    format_tools: Any,
+    *,
+    pixel_type: int,
+    little_endian: bool,
+) -> np.dtype:
+    """Resolve one Bio-Formats FormatTools pixel type code to a NumPy dtype."""
+    specs = {
+        int(format_tools.INT8): ("i1", False),
+        int(format_tools.UINT8): ("u1", False),
+        int(format_tools.INT16): ("i2", True),
+        int(format_tools.UINT16): ("u2", True),
+        int(format_tools.INT32): ("i4", True),
+        int(format_tools.UINT32): ("u4", True),
+        int(format_tools.FLOAT): ("f4", True),
+        int(format_tools.DOUBLE): ("f8", True),
+    }
+    try:
+        dtype_code, endian_sensitive = specs[pixel_type]
+    except KeyError as exc:
+        raise ValueError(f"Unsupported Bio-Formats pixel type: {pixel_type}") from exc
+    if not endian_sensitive:
+        return np.dtype(dtype_code)
+    return np.dtype(("<" if little_endian else ">") + dtype_code)

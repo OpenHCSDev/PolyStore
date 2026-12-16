@@ -16,7 +16,6 @@ import logging
 from zmqruntime.viewer_protocol import (
     ViewerBatchItemWireField,
     ViewerBatchWireField,
-    ViewerWireMapping,
     ViewerWireValue,
 )
 
@@ -34,25 +33,6 @@ from .streaming.viewer_transport import ViewerStreamItemPayload, ViewerStreamReq
 from .streaming_constants import StreamingDataType
 
 logger = logging.getLogger(__name__)
-
-
-
-class FijiMessageMetadata:
-    """Typed access to optional Fiji message metadata."""
-
-    @staticmethod
-    def component_names_metadata(message: ViewerWireMapping) -> ViewerWireValue:
-        return message[ViewerBatchWireField.COMPONENT_NAMES_METADATA.value]
-
-
-class FijiRoiPayload:
-    """ROI payload inspection for Fiji logging."""
-
-    @staticmethod
-    def count(item_data: ViewerWireMapping) -> int:
-        if ViewerBatchItemWireField.ROIS.value not in item_data:
-            raise ValueError("Fiji ROI payload missing required 'rois' field")
-        return len(item_data[ViewerBatchItemWireField.ROIS.value])
 
 
 class FijiStreamingBackend(StreamingBackend):
@@ -85,7 +65,7 @@ class FijiStreamingBackend(StreamingBackend):
     ) -> None:
         logger.info(
             "🏷️  FIJI BACKEND: Final component_names_metadata: %s",
-            FijiMessageMetadata.component_names_metadata(built_batch.message),
+            built_batch.message[ViewerBatchWireField.COMPONENT_NAMES_METADATA.value],
         )
 
         for item in built_batch.batch_images:
@@ -152,9 +132,11 @@ class FijiStreamingBackend(StreamingBackend):
                 request.item_path.value,
             )
             output_streaming_data_type = StreamingDataType.ROIS
+            if ViewerBatchItemWireField.ROIS.value not in item_data:
+                raise ValueError("Fiji ROI payload missing required 'rois' field")
             logger.info(
                 "🔍 FIJI BACKEND: ROI data prepared: %d ROIs",
-                FijiRoiPayload.count(item_data),
+                len(item_data[ViewerBatchItemWireField.ROIS.value]),
             )
         else:
             logger.info(

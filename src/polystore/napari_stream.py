@@ -20,7 +20,7 @@ from zmqruntime.viewer_protocol import (
 )
 
 from .constants import Backend
-from .roi_converters import NapariROIConverter
+from polystore.roi_converters import rois_to_napari_shapes
 from .streaming import (
     FilePath,
     RoiStreamPayload,
@@ -55,7 +55,7 @@ class NapariStreamingBackend(StreamingBackend):
         Returns:
             Dict with shapes data
         """
-        shapes_data = NapariROIConverter.rois_to_shapes(data)
+        shapes_data = rois_to_napari_shapes(data)
 
         return {
             ViewerBatchItemWireField.PATH.value: str(file_path),

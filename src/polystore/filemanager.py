@@ -9,6 +9,7 @@ from __future__ import annotations
 
 
 import logging
+import re
 from collections.abc import Mapping
 from enum import Enum
 from pathlib import Path
@@ -31,6 +32,16 @@ from .formats import DEFAULT_IMAGE_EXTENSIONS
 from .virtual_workspace import SourcePixelRef
 
 logger = logging.getLogger(__name__)
+
+
+def natural_sort_key(text: str | Path) -> list[str | int]:
+    """Generate a natural sorting key for a string or Path."""
+    return [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", str(text))]
+
+
+def natural_sort(items: list[str | Path]) -> list[str | Path]:
+    """Sort strings or Paths using natural ordering."""
+    return sorted(items, key=natural_sort_key)
 
 
 class FileManager:
@@ -480,9 +491,6 @@ class FileManager:
         """
         backend_instance = self._get_backend(backend)
 
-        # List image files and apply natural sorting
-        from .utils import natural_sort
-
         files = backend_instance.list_files(str(directory), pattern, extensions, recursive)
         return natural_sort([str(path) for path in files])
 
@@ -521,9 +529,6 @@ class FileManager:
         """
         # Get backend instance
         backend_instance = self._get_backend(backend)
-
-        # List files and apply natural sorting
-        from .utils import natural_sort
 
         files = backend_instance.list_files(
             str(directory), pattern, extensions, recursive, **kwargs
@@ -568,9 +573,6 @@ class FileManager:
         backend_instance = self._get_backend(backend)
 
         try:
-            # Get directory listing and apply natural sorting
-            from .utils import natural_sort
-
             entries = backend_instance.list_dir(str(path))
             return natural_sort(entries)
         except (FileNotFoundError, NotADirectoryError):

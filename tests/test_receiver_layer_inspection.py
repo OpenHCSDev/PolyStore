@@ -1,8 +1,6 @@
 import numpy as np
 import pytest
 
-from polystore.streaming.receivers.core.layer_inspection import NativeLayerTransformInspectionABC
-
 
 def test_napari_inspector_reads_native_image_and_shapes_without_mutation():
     layers = pytest.importorskip("napari.layers")
@@ -15,7 +13,6 @@ def test_napari_inspector_reads_native_image_and_shapes_without_mutation():
         [np.array([[0, 0], [0, 3], [3, 3]])], shape_type="polygon", scale=(1, 1), translate=(2, 3)
     )
     image_inspector = NapariNativeLayerTransformInspection(image)
-    assert isinstance(image_inspector, NativeLayerTransformInspectionABC)
     image_snapshot = image_inspector.snapshot()
     shape_snapshot = NapariNativeLayerTransformInspection(shapes).snapshot()
     assert image_snapshot.scale == (0.65, 0.65)
@@ -28,7 +25,6 @@ def test_napari_inspector_reads_native_image_and_shapes_without_mutation():
 @pytest.mark.parametrize("rgb", [False, True])
 def test_native_image_intensity_control_changes_only_native_presentation(rgb):
     layers = pytest.importorskip("napari.layers")
-    from polystore.streaming.receivers.core.image_presentation import NativeImageIntensityPresentationABC
     from polystore.streaming.receivers.napari.image_presentation import NapariNativeImageIntensityPresentation
     from zmqruntime.viewer_protocol import ViewerNativeImageIntensityPresentation
 
@@ -36,7 +32,6 @@ def test_native_image_intensity_control_changes_only_native_presentation(rgb):
     layer = layers.Image(pixels, rgb=rgb, scale=(0.65, 0.65), translate=(2, 3),
                          contrast_limits=(0, 100), gamma=1)
     control = NapariNativeImageIntensityPresentation.for_layer(layer)
-    assert isinstance(control, NativeImageIntensityPresentationABC)
     events = []
     layer.events.gamma.connect(lambda event: events.append(event.type))
     layer.events.contrast_limits.connect(lambda event: events.append(event.type))

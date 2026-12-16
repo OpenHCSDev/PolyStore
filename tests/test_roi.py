@@ -15,13 +15,13 @@ from polystore.roi import (
     load_rois_from_zip,
     roi_zip_metadata_payload,
 )
-from polystore.roi_converters import NapariROIConverter, UnsupportedImageJROIShapeError
+from polystore.roi_converters import UnsupportedImageJROIShapeError, rois_to_napari_shapes
 
 
 def test_napari_roi_converter_projects_ellipse_as_native_bounding_box():
     metadata = {"label": 7, "area": 18.0, "centroid": (10.0, 20.0)}
 
-    payloads = NapariROIConverter.rois_to_shapes(
+    payloads = rois_to_napari_shapes(
         [
             ROI(
                 shapes=[
@@ -69,7 +69,7 @@ def test_napari_roi_converter_removes_only_redundant_polygon_vertices():
     metadata = {"label": 11}
     shape = PolygonShape(coordinates)
 
-    payloads = NapariROIConverter.rois_to_shapes(
+    payloads = rois_to_napari_shapes(
         [ROI(shapes=[shape], metadata=metadata)]
     )
 
@@ -98,7 +98,7 @@ def test_napari_polygon_projection_retains_collinear_backtracking_vertex():
         ]
     )
 
-    payload = NapariROIConverter.rois_to_shapes(
+    payload = rois_to_napari_shapes(
         [ROI(shapes=[PolygonShape(coordinates)], metadata={"label": 12})]
     )[0]
 
@@ -225,7 +225,7 @@ def test_imagej_point_archive_roundtrip(tmp_path):
     restored = DiskStorageBackend().load(path)
     assert restored[0].shapes == [PointShape(1.25, 3.5)]
     assert restored[0].metadata == metadata
-    assert NapariROIConverter.rois_to_shapes(restored)[0]["coordinates"] == [[1.25, 3.5]]
+    assert rois_to_napari_shapes(restored)[0]["coordinates"] == [[1.25, 3.5]]
 
 
 def test_external_imagej_point_archive_preserves_every_point(tmp_path):

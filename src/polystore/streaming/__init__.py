@@ -11,15 +11,14 @@ _LAZY_EXPORTS: dict[str, str] = {
     "RoiStreamPayload": "._streaming_backend",
     "StreamablePayload": "._streaming_backend",
     "StreamingBackend": "._streaming_backend",
-    "StreamingBatchItemPreparationAuthority": "._streaming_backend",
-    "StreamingBatchMessageBuilder": "._streaming_backend",
     "StreamingBatchMessageRequest": "._streaming_backend",
     "StreamingBuiltBatch": "._streaming_backend",
     "StreamingComponentNamesRequest": "._streaming_backend",
     "StreamingItemPreparationRequest": "._streaming_backend",
     "StreamingPreparedBatchItems": "._streaming_backend",
     "StreamingSharedMemoryAuthority": "._streaming_backend",
-    "ViewerDisplayPayloadExtra": "._streaming_backend",
+    "build_streaming_batch_message": "._streaming_backend",
+    "prepare_streaming_batch_items": "._streaming_backend",
 }
 
 __all__ = list(_LAZY_EXPORTS)

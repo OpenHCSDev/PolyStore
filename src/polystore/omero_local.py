@@ -300,10 +300,6 @@ class OMEROLocalBackend(VirtualBackend, PicklableBackend):
             )
         return conn
 
-    def _ensure_connection(self, **kwargs):
-        """Validate OMERO connection is available."""
-        self._get_connection(**kwargs)
-
     def _load_plate_structure(self, plate_id: int, **kwargs) -> None:
         """
         Query OMERO once to build lightweight plate structure.

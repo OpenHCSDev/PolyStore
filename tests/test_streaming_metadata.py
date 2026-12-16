@@ -10,12 +10,12 @@ from zmqruntime.viewer_protocol import ViewerAckPolicy, ViewerTransportEndpoint
 import polystore.streaming._streaming_backend as streaming_backend_module
 from polystore.streaming._streaming_backend import (
     StreamingBackend,
-    StreamingBatchItemPreparationAuthority,
-    StreamingBatchMessageBuilder,
     StreamingBatchMessageRequest,
     StreamingComponentNamesRequest,
     StreamingItemPath,
     StreamingItemPreparationRequest,
+    build_streaming_batch_message,
+    prepare_streaming_batch_items,
 )
 from polystore.streaming.identity import StreamProducerIdentity
 from polystore.streaming.viewer_transport import (
@@ -109,7 +109,7 @@ def test_streaming_backend_projects_display_payload_through_config_owner() -> No
 
     projected = StreamingBackend.display_payload_extra(object(), stream_request)
 
-    assert projected.to_wire_mapping() == {
+    assert projected == {
         "colormap": "gray",
         "variable_size_handling": "pad",
     }
@@ -220,7 +220,7 @@ def test_streaming_batch_items_reject_unparsed_artifact_filename() -> None:
     )
 
     with pytest.raises(KeyError, match="path-mapped component metadata"):
-        StreamingBatchItemPreparationAuthority.prepare(
+        prepare_streaming_batch_items(
             backend,
             batch_message_request(
                 [object()],
@@ -239,7 +239,7 @@ def test_streaming_batch_items_accept_per_path_component_metadata() -> None:
         SimpleNamespace(parse_filename=lambda _filename: None)
     )
 
-    prepared_items = StreamingBatchItemPreparationAuthority.prepare(
+    prepared_items = prepare_streaming_batch_items(
         backend,
         batch_message_request(
             [object()],
@@ -286,7 +286,7 @@ def test_streaming_batch_items_preserve_item_aligned_producer_identities() -> No
         for output_key in ("Stain1", "Stain2")
     )
 
-    prepared_items = StreamingBatchItemPreparationAuthority.prepare(
+    prepared_items = prepare_streaming_batch_items(
         backend,
         batch_message_request(
             [object(), object()],
@@ -331,7 +331,7 @@ def test_streaming_batch_message_declares_component_value_domain() -> None:
         SimpleNamespace(parse_filename=lambda _filename: None)
     )
 
-    built_batch = StreamingBatchMessageBuilder.build(
+    built_batch = build_streaming_batch_message(
         backend,
         batch_message_request(
             [object(), object()],
@@ -361,7 +361,7 @@ def test_streaming_batch_message_honors_declared_component_metadata_payload() ->
         SimpleNamespace(parse_filename=lambda _filename: None)
     )
 
-    built_batch = StreamingBatchMessageBuilder.build(
+    built_batch = build_streaming_batch_message(
         backend,
         batch_message_request(
             [object()],
@@ -392,7 +392,7 @@ def test_streaming_batch_message_rejects_partial_declared_component_metadata_pay
     )
 
     with pytest.raises(ValueError, match="component_names_metadata"):
-        StreamingBatchMessageBuilder.build(
+        build_streaming_batch_message(
             backend,
             batch_message_request(
                 [object()],
