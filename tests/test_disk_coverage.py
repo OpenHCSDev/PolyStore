@@ -553,7 +553,7 @@ class TestDiskErrorHandling:
         def writer(path, data, **kwargs):
             written.append((path, data, kwargs))
 
-        self.backend.format_registry.register(".witness.zip", writer, lambda path: path)
+        self.backend.register_format(".witness.zip", writer, lambda path: path)
         output_path = tmp_path / "objects.witness.zip"
         payload = {"object_id": 1}
 

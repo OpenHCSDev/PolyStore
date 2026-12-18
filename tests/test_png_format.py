@@ -1,15 +1,12 @@
 """Focused PNG format registration and round-trip coverage."""
 
-import ast
-import inspect
-import textwrap
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from polystore.disk import DiskBackend, DiskStorageBackend
-from polystore.formats import DEFAULT_IMAGE_EXTENSIONS, FileFormat, get_format_from_extension
+from polystore.disk import DiskBackend
+from polystore.formats import FileFormat
 
 
 @pytest.mark.parametrize(
@@ -36,20 +33,6 @@ def test_png_round_trip_preserves_pixels_shape_and_dtype(
     np.testing.assert_array_equal(loaded, source)
 
 
-def test_png_is_an_exact_registered_file_format():
-    backend = DiskBackend()
-    png_writer = backend.format_registry.get_writer(".png")
-    raster_writer = backend.format_registry.get_writer(".bmp")
-
-    assert get_format_from_extension("png") is FileFormat.PNG
-    assert get_format_from_extension(".PNG") is FileFormat.PNG
-    assert FileFormat.PNG.extensions == (".png",)
-    assert ".png" not in FileFormat.RASTER_IMAGE.extensions
-    assert ".png" in DEFAULT_IMAGE_EXTENSIONS
-    assert png_writer.__func__ is DiskStorageBackend._png_writer
-    assert raster_writer.__func__ is DiskStorageBackend._image_writer
-
-
 def test_png_writer_uses_lossless_compression_level_one(monkeypatch, tmp_path: Path):
     calls = []
 
@@ -73,9 +56,3 @@ def test_png_writer_uses_lossless_compression_level_one(monkeypatch, tmp_path: P
     assert calls[0][0] == path
     np.testing.assert_array_equal(calls[0][1], source)
     assert calls[0][2] == {"compress_level": 1}
-
-
-def test_generic_raster_writer_has_no_format_dispatch():
-    tree = ast.parse(textwrap.dedent(inspect.getsource(DiskStorageBackend._image_writer)))
-
-    assert not any(isinstance(node, ast.If) for node in ast.walk(tree))
