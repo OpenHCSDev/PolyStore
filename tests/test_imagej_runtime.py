@@ -6,10 +6,11 @@ import os
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
+from polystore.formats import FileFormatDependency
 from polystore.imagej_distribution import (
     FIJI_IMAGEJ_DISTRIBUTION,
     ImageJRuntimeLaunch,
@@ -18,6 +19,7 @@ from polystore.imagej_runtime import (
     FIJI_IMAGEJ_RUNTIME,
     ImageJRuntimePolicy,
     ImageJRuntimeUnavailableError,
+    JPypeShutdownConfig,
 )
 
 
@@ -42,6 +44,14 @@ class _SystemProperties:
         return self._java_version
 
 
+class _ThreadAttachment:
+    def __init__(self) -> None:
+        self.detach_count = 0
+
+    def detach(self) -> None:
+        self.detach_count += 1
+
+
 class _ScyJava:
     def __init__(
         self,
@@ -58,13 +68,20 @@ class _ScyJava:
             set_java_constraints=lambda **constraints: self.constraints.append(constraints),
         )
         self._system = _SystemProperties(java_version)
+        self.thread = _ThreadAttachment()
 
     def jvm_started(self) -> bool:
         return self._started
 
-    def jimport(self, name: str) -> _SystemProperties:
-        assert name == "java.lang.System"
-        return self._system
+    def jimport(self, name: str) -> _SystemProperties | _ThreadAttachment:
+        if not self._started:
+            raise AssertionError("Java class requested before simulated JVM startup")
+        match name:
+            case "java.lang.System":
+                return self._system
+            case "java.lang.Thread":
+                return self.thread
+        raise AssertionError(f"Unexpected Java class: {name}")
 
     def shutdown_jvm(self) -> None:
         self.shutdown_count += 1
@@ -134,9 +151,11 @@ def test_fiji_runtime_owns_one_archived_distribution() -> None:
 
 
 def test_runtime_selects_bundled_java_before_initialization(monkeypatch) -> None:
-    import jpype.config
+    configuration = cast(
+        JPypeShutdownConfig, FileFormatDependency.JPYPE_CONFIG.load(),
+    )
 
-    monkeypatch.setattr(jpype.config, "destroy_jvm", False)
+    monkeypatch.setattr(configuration, "destroy_jvm", False)
     distribution = _Distribution()
     runtime = _runtime(distribution)
     scyjava = _ScyJava(
@@ -155,11 +174,14 @@ def test_runtime_selects_bundled_java_before_initialization(monkeypatch) -> None
     assert imagej.java_homes == [str(Path("/test/java"))]
     assert distribution.materialization_count == 1
     assert distribution.compatibility_checks == [gateway]
-    assert jpype.config.destroy_jvm is True
+    assert configuration.destroy_jvm is True
+    assert scyjava.thread.detach_count == 1
 
 
 def test_fiji_runtime_shuts_down_gateway_before_jvm(monkeypatch) -> None:
-    import jpype.config
+    configuration = cast(
+        JPypeShutdownConfig, FileFormatDependency.JPYPE_CONFIG.load(),
+    )
 
     events: list[str] = []
     gateway = _Gateway(events)
@@ -171,14 +193,14 @@ def test_fiji_runtime_shuts_down_gateway_before_jvm(monkeypatch) -> None:
         original_shutdown()
 
     scyjava.shutdown_jvm = record_shutdown
-    monkeypatch.setattr(jpype.config, "destroy_jvm", False)
+    monkeypatch.setattr(configuration, "destroy_jvm", False)
 
     FIJI_IMAGEJ_RUNTIME.shutdown(gateway, scyjava)
 
     assert events == ["gateway_disposed", "jvm_shutdown"]
     assert gateway.dispose_count == 1
     assert scyjava.shutdown_count == 1
-    assert jpype.config.destroy_jvm is True
+    assert configuration.destroy_jvm is True
 
 
 def test_fiji_runtime_stops_jvm_after_gateway_disposal_failure() -> None:
@@ -206,6 +228,7 @@ def test_runtime_accepts_compatible_active_java_without_materialization() -> Non
     assert imagej.calls == [(None, "interactive")]
     assert distribution.materialization_count == 0
     assert distribution.compatibility_checks == [imagej.gateway]
+    assert scyjava.thread.detach_count == 0
 
 
 @pytest.mark.parametrize("java_version", ("1.8.0_452", "11.0.28", "17.0.16", "26"))
@@ -283,6 +306,7 @@ def test_runtime_retries_initialization_only_before_jvm_start(monkeypatch) -> No
     assert gateway is not None
     assert calls == 3
     assert observed_delays == [0.1, 0.2]
+    assert scyjava.thread.detach_count == 1
 
 
 def test_runtime_preserves_final_failure_after_retry_schedule() -> None:
