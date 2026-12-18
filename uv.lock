@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'win32'",
@@ -2906,7 +2906,7 @@ wheels = [
 
 [[package]]
 name = "polystore"
-version = "0.6.3"
+version = "0.6.10"
 source = { editable = "." }
 dependencies = [
     { name = "arraybridge" },
@@ -3047,7 +3047,7 @@ requires-dist = [
     { name = "torch", marker = "extra == 'torch'", specifier = ">=2.0.0" },
     { name = "torchvision", marker = "extra == 'gpu'", specifier = ">=0.21.0,<0.23.0" },
     { name = "zarr", specifier = ">=3.0.10" },
-    { name = "zmqruntime", specifier = ">=0.6.4,<0.7" },
+    { name = "zmqruntime", specifier = ">=0.6.4" },
 ]
 provides-extras = ["zarr", "torch", "jax", "tensorflow", "cupy", "streaming", "omero", "bioformats", "all", "dev", "docs", "gpu"]
 
