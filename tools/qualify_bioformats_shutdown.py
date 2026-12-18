@@ -14,7 +14,6 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-import jpype
 import scyjava
 
 import polystore.bioformats_java
@@ -71,8 +70,7 @@ def qualify(source: Path) -> None:
     faulthandler.enable()
     faulthandler.dump_traceback_later(45)
     print(json.dumps({"phase": "start", "source": str(source),
-                      "bridge": str(Path(polystore.bioformats_java.__file__).resolve()),
-                      "jpype_version": jpype.__version__}), flush=True)
+                      "bridge": str(Path(polystore.bioformats_java.__file__).resolve())}), flush=True)
     executor = ThreadPoolExecutor(max_workers=1)
     try:
         try:

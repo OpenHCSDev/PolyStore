@@ -23,9 +23,11 @@ Java calls automatically attach Python threads as daemons. Gateway disposal and
 actual JVM destruction remain unchanged, with `destroy_jvm = True`.
 
 The touched local JPype configuration import now uses the existing optional
-`FileFormatDependency` loader. Importing PolyStore does not eagerly require the
-Bio-Formats extra. No shutdown timeout, catch, forced process exit, or alternate
-cleanup path was added. Three native `PatchTargetOperation` stages previewed
+`FileFormatDependency` loader. `JPypeShutdownConfig` describes the upstream
+module's one used setting at that loading boundary; the cast keeps the actual
+module, rather than wrapping it or assigning an undeclared `ModuleType` attribute.
+Importing PolyStore does not eagerly require the Bio-Formats extra. No shutdown
+timeout, catch, forced process exit, or alternate cleanup path was added. Three native `PatchTargetOperation` stages previewed
 cleanly and applied the two product-file changes.
 
 ## Real consumer
@@ -70,3 +72,6 @@ The retained receipt directory is
 The runtime/optional-dependency source hashes are recorded beside the actual
 consumer outcomes. The driver added a post-cleanup stopped-JVM check after the
 first successful worker run; that run itself already recorded `jvm_started=false`.
+The final driver drops a nonessential version-output field; the actual runtime
+version above was recorded by the original run. The typed-configuration candidate
+is exercised again by `shutdown-final-worker-{child.log,result.json}`.

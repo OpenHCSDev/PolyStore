@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol, cast
 
 from polystore.formats import FileFormatDependency
 from polystore.imagej_distribution import FIJI_IMAGEJ_DISTRIBUTION, FijiArchiveDistribution
@@ -15,6 +15,12 @@ logger = logging.getLogger(__name__)
 
 class ImageJRuntimeUnavailableError(RuntimeError):
     """Raised when an ImageJ distribution cannot use its declared Java runtime."""
+
+
+class JPypeShutdownConfig(Protocol):
+    """The upstream JPype configuration field this runtime sets."""
+
+    destroy_jvm: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,7 +112,10 @@ class ImageJRuntimePolicy:
     def _configure_controlled_jvm_shutdown() -> None:
         """Require explicit JVM destruction while Python runtime state is valid."""
 
-        FileFormatDependency.JPYPE_CONFIG.load().destroy_jvm = True
+        configuration = cast(
+            JPypeShutdownConfig, FileFormatDependency.JPYPE_CONFIG.load(),
+        )
+        configuration.destroy_jvm = True
 
     def require_compatible_active_java(self, scyjava_module: Any) -> None:
         """Reject a JVM whose feature version differs from this declaration."""
