@@ -7,15 +7,17 @@ from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any
 
-from .base import (
+from polystore.base import (
     ImageSamplingRequest,
     ImageSamplingResult,
     PicklableBackend,
     ReadOnlyBackend,
 )
-from polystore.bioformats_java import load_bioformats_plane, sample_bioformats_plane
-from .constants import Backend
-from .exceptions import StorageResolutionError
+from polystore.bioformats_java import BioFormatsJavaContext
+from collections.abc import Sequence
+import numpy as np
+from polystore.constants import Backend
+from polystore.exceptions import StorageResolutionError
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,15 +113,27 @@ class BioFormatsStorageBackend(ReadOnlyBackend, PicklableBackend):
         if params is not None:
             raise ValueError("BioFormatsStorageBackend has no connection parameters.")
 
-    def load(self, file_path: str | Path, **kwargs: Any) -> Any:
-        del kwargs
-        ref = BioFormatsPlaneRef.from_backend_address(str(file_path))
+    def load(self, file_path: str | Path, **kwargs: object) -> np.ndarray:
+        return self.load_batch([file_path], **kwargs)[0]
 
-        return load_bioformats_plane(
-            source_path=ref.source_path,
-            series_index=ref.series_index,
-            plane_index=ref.plane_index,
-        )
+    def load_batch(
+        self, file_paths: Sequence[str | Path], **kwargs: object,
+    ) -> list[np.ndarray]:
+        """Decode each container once and return planes in the requested order."""
+        del kwargs
+        requests: dict[Path, list[tuple[int, BioFormatsPlaneRef]]] = {}
+        for position, file_path in enumerate(file_paths):
+            ref = BioFormatsPlaneRef.from_backend_address(str(file_path))
+            requests.setdefault(ref.source_path, []).append((position, ref))
+
+        results: dict[int, np.ndarray] = {}
+        for source_path, planes in requests.items():
+            with BioFormatsJavaContext.instance().open_reader(source_path) as opened:
+                for position, ref in planes:
+                    results[position] = opened.read_plane(
+                        series_index=ref.series_index, plane_index=ref.plane_index,
+                    )
+        return [results[position] for position in range(len(file_paths))]
 
     def sample(
         self,
@@ -128,12 +142,11 @@ class BioFormatsStorageBackend(ReadOnlyBackend, PicklableBackend):
     ) -> ImageSamplingResult:
         ref = BioFormatsPlaneRef.from_backend_address(str(file_path))
 
-        return sample_bioformats_plane(
-            source_path=ref.source_path,
-            series_index=ref.series_index,
-            plane_index=ref.plane_index,
-            request=request,
-        )
+        with BioFormatsJavaContext.instance().open_reader(ref.source_path) as opened:
+            return opened.sample_plane(
+                series_index=ref.series_index,
+                plane_index=ref.plane_index, request=request,
+            )
 
     def list_files(
         self,
