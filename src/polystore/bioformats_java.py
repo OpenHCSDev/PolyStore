@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
@@ -11,13 +11,14 @@ from typing import Any
 
 import numpy as np
 
-from .backend_registry import register_cleanup_callback
-from .base import (
+from polystore.backend_registry import register_cleanup_callback
+from polystore.base import (
     ImageSamplingRequest,
     ImageSamplingResult,
     ImageSamplingStatisticsScope,
 )
-from .imagej_runtime import FIJI_IMAGEJ_RUNTIME
+from polystore.imagej_runtime import FIJI_IMAGEJ_RUNTIME
+from polystore.formats import FileFormatDependency
 
 
 class BioFormatsJavaUnavailableError(RuntimeError):
@@ -25,14 +26,85 @@ class BioFormatsJavaUnavailableError(RuntimeError):
 
 
 @dataclass(frozen=True, slots=True)
-class BioFormatsOpenedReader:
-    """Open Bio-Formats reader plus its OME metadata store."""
+class BioFormatsOpenedReader(AbstractContextManager["BioFormatsOpenedReader"]):
+    """Own one container's Java reader, OME metadata, and plane decoding."""
 
     reader: Any
     metadata: Any
+    context: BioFormatsJavaContext
 
     def close(self) -> None:
         self.reader.close()
+
+    def __exit__(
+        self, exception_type: object, exception: object, traceback: object,
+    ) -> None:
+        self.close()
+
+    def select_series(self, series_index: int) -> None:
+        self.reader.setSeries(series_index)
+        if self.reader.getRGBChannelCount() != 1:
+            raise ValueError(
+                "Bio-Formats RGB/interleaved planes are not yet representable as "
+                "OpenHCS scalar channel planes."
+            )
+
+    @property
+    def pixel_dtype(self) -> np.dtype:
+        return _bioformats_pixel_dtype(
+            self.context.FormatTools,
+            pixel_type=int(self.reader.getPixelType()),
+            little_endian=bool(self.reader.isLittleEndian()),
+        )
+
+    def read_region(
+        self, plane_index: int, *, x: int, y: int, width: int, height: int,
+    ) -> np.ndarray:
+        dtype = self.pixel_dtype
+        if height == 0 or width == 0:
+            return np.empty((height, width), dtype=dtype)
+        raw = bytes(self.reader.openBytes(plane_index, x, y, width, height))
+        return np.frombuffer(raw, dtype=dtype).reshape((height, width))
+
+    def read_plane(self, *, series_index: int, plane_index: int) -> np.ndarray:
+        self.select_series(series_index)
+        self.reader.setResolution(0)
+        return self.read_region(
+            plane_index, x=0, y=0,
+            width=int(self.reader.getSizeX()), height=int(self.reader.getSizeY()),
+        )
+
+    def sample_plane(
+        self, *, series_index: int, plane_index: int, request: ImageSamplingRequest,
+    ) -> ImageSamplingResult:
+        self.select_series(series_index)
+        resolution_count = int(self.reader.getResolutionCount())
+        if resolution_count <= 0:
+            raise ValueError("Bio-Formats reader exposed no native resolutions.")
+        selected_resolution_index = _select_bioformats_resolution(self.reader, request)
+        self.reader.setResolution(0)
+        source_shape = (int(self.reader.getSizeY()), int(self.reader.getSizeX()))
+        self.reader.setResolution(selected_resolution_index)
+        resolution_shape = (int(self.reader.getSizeY()), int(self.reader.getSizeX()))
+        y, x = request.origin_yx
+        requested_height, requested_width = request.shape_yx
+        height = max(0, min(resolution_shape[0], y + requested_height) - y)
+        width = max(0, min(resolution_shape[1], x + requested_width) - x)
+        array = self.read_region(plane_index, x=x, y=y, width=width, height=height)
+        return ImageSamplingResult(
+            data=array,
+            statistics_data=array,
+            source_shape=source_shape,
+            resolution_shape=resolution_shape,
+            sample_origin_yx=request.origin_yx,
+            selected_resolution_index=selected_resolution_index,
+            resolution_count=resolution_count,
+            downsample_yx=(
+                source_shape[0] / resolution_shape[0],
+                source_shape[1] / resolution_shape[1],
+            ),
+            statistics_scope=ImageSamplingStatisticsScope.BOUNDED_SAMPLE,
+        )
 
 
 class BioFormatsJavaContext:
@@ -60,8 +132,8 @@ class BioFormatsJavaContext:
     @classmethod
     def _create(cls) -> BioFormatsJavaContext:
         try:
-            import imagej
-            import scyjava
+            imagej = FileFormatDependency.IMAGEJ.load()
+            scyjava = FileFormatDependency.SCYJAVA.load()
         except ImportError as exc:
             raise BioFormatsJavaUnavailableError(
                 "Bio-Formats support requires the optional bioformats/fiji dependencies."
@@ -140,15 +212,16 @@ class BioFormatsJavaContext:
     def open_reader(self, source_path: str | Path) -> BioFormatsOpenedReader:
         self.ensure_initialized()
         metadata = self.MetadataTools.createOMEXMLMetadata()
-        reader = self.ImageReader()
-        try:
-            reader.setFlattenedResolutions(False)
-            reader.setMetadataStore(metadata)
-            reader.setId(str(source_path))
-            return BioFormatsOpenedReader(reader=reader, metadata=metadata)
-        except Exception:
-            reader.close()
-            raise
+        opened = BioFormatsOpenedReader(
+            reader=self.ImageReader(), metadata=metadata, context=self,
+        )
+        with ExitStack() as opening:
+            opening.callback(opened.close)
+            opened.reader.setFlattenedResolutions(False)
+            opened.reader.setMetadataStore(metadata)
+            opened.reader.setId(str(source_path))
+            opening.pop_all()
+            return opened
 
     def declares_path(self, source_path: str | Path) -> bool:
         """Return whether Bio-Formats positively identifies this source path."""
@@ -207,98 +280,6 @@ def _convert_java_scalar(
         if callable(reader):
             return converter(reader())
     return converter(value)
-
-
-def load_bioformats_plane(
-    *,
-    source_path: Path,
-    series_index: int,
-    plane_index: int,
-) -> np.ndarray:
-    """Load a single 2D Bio-Formats plane through the Java ImageReader."""
-    context = BioFormatsJavaContext.instance()
-    opened = context.open_reader(source_path)
-    reader = opened.reader
-    try:
-        reader.setSeries(series_index)
-        if reader.getRGBChannelCount() != 1:
-            raise ValueError(
-                "Bio-Formats RGB/interleaved planes are not yet representable as "
-                "OpenHCS scalar channel planes."
-            )
-        raw = bytes(reader.openBytes(plane_index))
-        dtype = _bioformats_pixel_dtype(
-            context.FormatTools,
-            pixel_type=int(reader.getPixelType()),
-            little_endian=bool(reader.isLittleEndian()),
-        )
-        array = np.frombuffer(raw, dtype=dtype)
-        return array.reshape((int(reader.getSizeY()), int(reader.getSizeX())))
-    finally:
-        opened.close()
-
-
-def sample_bioformats_plane(
-    *,
-    source_path: Path,
-    series_index: int,
-    plane_index: int,
-    request: ImageSamplingRequest,
-) -> ImageSamplingResult:
-    """Read one bounded plane region at an exact native Bio-Formats resolution."""
-
-    context = BioFormatsJavaContext.instance()
-    opened = context.open_reader(source_path)
-    reader = opened.reader
-    try:
-        reader.setSeries(series_index)
-        if reader.getRGBChannelCount() != 1:
-            raise ValueError(
-                "Bio-Formats RGB/interleaved planes are not yet representable as "
-                "OpenHCS scalar channel planes."
-            )
-
-        resolution_count = int(reader.getResolutionCount())
-        if resolution_count <= 0:
-            raise ValueError("Bio-Formats reader exposed no native resolutions.")
-        selected_resolution_index = _select_bioformats_resolution(reader, request)
-
-        reader.setResolution(0)
-        source_shape = (int(reader.getSizeY()), int(reader.getSizeX()))
-        reader.setResolution(selected_resolution_index)
-        resolution_shape = (int(reader.getSizeY()), int(reader.getSizeX()))
-
-        y, x = request.origin_yx
-        requested_height, requested_width = request.shape_yx
-        height = max(0, min(resolution_shape[0], y + requested_height) - y)
-        width = max(0, min(resolution_shape[1], x + requested_width) - x)
-        dtype = _bioformats_pixel_dtype(
-            context.FormatTools,
-            pixel_type=int(reader.getPixelType()),
-            little_endian=bool(reader.isLittleEndian()),
-        )
-        if height == 0 or width == 0:
-            array = np.empty((height, width), dtype=dtype)
-        else:
-            raw = bytes(reader.openBytes(plane_index, x, y, width, height))
-            array = np.frombuffer(raw, dtype=dtype).reshape((height, width))
-
-        return ImageSamplingResult(
-            data=array,
-            statistics_data=array,
-            source_shape=source_shape,
-            resolution_shape=resolution_shape,
-            sample_origin_yx=request.origin_yx,
-            selected_resolution_index=selected_resolution_index,
-            resolution_count=resolution_count,
-            downsample_yx=(
-                source_shape[0] / resolution_shape[0],
-                source_shape[1] / resolution_shape[1],
-            ),
-            statistics_scope=ImageSamplingStatisticsScope.BOUNDED_SAMPLE,
-        )
-    finally:
-        opened.close()
 
 
 def _select_bioformats_resolution(

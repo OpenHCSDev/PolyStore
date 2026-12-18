@@ -20,6 +20,8 @@ class FileFormatDependency(Enum):
     SCIPY_IO = "scipy.io"
     TIFFFILE = "tifffile"
     IMAGEIO = "imageio.v3"
+    IMAGEJ = "imagej"
+    SCYJAVA = "scyjava"
 
     def load(self) -> ModuleType:
         """Import this runtime only when a format operation requires it."""
