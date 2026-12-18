@@ -22,6 +22,7 @@ class FileFormatDependency(Enum):
     IMAGEIO = "imageio.v3"
     IMAGEJ = "imagej"
     SCYJAVA = "scyjava"
+    JPYPE_CONFIG = "jpype.config"
 
     def load(self) -> ModuleType:
         """Import this runtime only when a format operation requires it."""
