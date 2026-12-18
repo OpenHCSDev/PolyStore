@@ -10,7 +10,9 @@ from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Union
 
-from .base import (
+import numpy as np
+
+from polystore.base import (
     BackendBase,
     DataSource,
     ImageSamplingRequest,
@@ -18,9 +20,9 @@ from .base import (
     PicklableBackend,
     ReadOnlyBackend,
 )
-from .constants import Backend
-from .exceptions import StorageResolutionError
-from .metadata_writer import METADATA_CONFIG, MetadataConfig
+from polystore.constants import Backend
+from polystore.exceptions import StorageResolutionError
+from polystore.metadata_writer import METADATA_CONFIG, MetadataConfig
 
 logger = logging.getLogger(__name__)
 
@@ -137,8 +139,6 @@ class SourcePixelRef:
 
     def project_source_axes(self, payload: Any) -> Any:
         """Select the declared leading source axes from a backend payload."""
-
-        import numpy as np
 
         projected = payload
         for index in self.source_axis_indices:
@@ -348,29 +348,32 @@ class VirtualWorkspaceBackend(ReadOnlyBackend, PicklableBackend):
     def load_batch(
         self,
         file_paths: List[Union[str, Path]],
-        **kwargs: Any,
-    ) -> List[Any]:
+        **kwargs: object,
+    ) -> list[object]:
+        """Keep each physical backend's batch lifetime through virtual projection."""
         refs = tuple(self._resolve_ref(path) for path in file_paths)
-        grouped_indices: dict[tuple[str, str], list[int]] = {}
+        grouped_indices: dict[str, dict[str, list[int]]] = {}
         for output_index, ref in enumerate(refs):
-            grouped_indices.setdefault(
-                (ref.backend, ref.backend_address),
-                [],
+            grouped_indices.setdefault(ref.backend, {}).setdefault(
+                ref.backend_address, []
             ).append(output_index)
-        outputs: list[Any] = [None] * len(refs)
-        for output_indices in grouped_indices.values():
-            first_ref = refs[output_indices[0]]
-            payload = first_ref.source_backend(self._registry_for_ref()).load(
-                first_ref.resolved_address(
-                    self._registry_for_ref(),
-                    base_path=self.dataset_root,
-                ),
-                **kwargs,
+        outputs: list[object] = [None] * len(refs)
+        for address_groups in grouped_indices.values():
+            index_groups = tuple(address_groups.values())
+            representatives = tuple(refs[indices[0]] for indices in index_groups)
+            registry = self._registry_for_ref()
+            addresses: list[str | Path] = [
+                ref.resolved_address(registry, base_path=self.dataset_root)
+                for ref in representatives
+            ]
+            payloads = representatives[0].source_backend(registry).load_batch(
+                addresses, **kwargs
             )
-            for output_index in output_indices:
-                outputs[output_index] = refs[output_index].project_source_axes(
-                    payload
-                )
+            for output_indices, payload in zip(index_groups, payloads, strict=True):
+                for output_index in output_indices:
+                    outputs[output_index] = refs[output_index].project_source_axes(
+                        payload
+                    )
         return outputs
 
     def list_files(
