@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import atexit
 import hashlib
+import mmap
 import os
 import subprocess
 import tempfile
@@ -166,7 +167,12 @@ class GitStream:
         """What git has said since it was last asked: it is quiet unless something is wrong."""
         # Read beside git's place in the file: git writes through the same open file.
         descriptor = self.said.fileno()
-        text = os.pread(descriptor, os.fstat(descriptor).st_size - self.heard, self.heard)
+        end = os.fstat(descriptor).st_size
+        if end == self.heard:
+            return ""
+        start = self.heard // mmap.ALLOCATIONGRANULARITY * mmap.ALLOCATIONGRANULARITY
+        with mmap.mmap(descriptor, end - start, access=mmap.ACCESS_READ, offset=start) as region:
+            text = region[self.heard - start:]
         self.heard += len(text)
         return text.decode(errors="replace").strip()
 
