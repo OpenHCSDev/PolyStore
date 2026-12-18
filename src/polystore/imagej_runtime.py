@@ -5,8 +5,9 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol, cast
 
+from polystore.formats import FileFormatDependency
 from polystore.imagej_distribution import FIJI_IMAGEJ_DISTRIBUTION, FijiArchiveDistribution
 
 logger = logging.getLogger(__name__)
@@ -14,6 +15,12 @@ logger = logging.getLogger(__name__)
 
 class ImageJRuntimeUnavailableError(RuntimeError):
     """Raised when an ImageJ distribution cannot use its declared Java runtime."""
+
+
+class JPypeShutdownConfig(Protocol):
+    """The upstream JPype configuration field this runtime sets."""
+
+    destroy_jvm: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,32 +52,38 @@ class ImageJRuntimePolicy:
             self.distribution.require_compatible_gateway(gateway)
             return gateway
 
-        launch = self.distribution.materialize()
-        self.configure_java(scyjava_module)
-        retry_delays = iter(self.initialization_retry_delays_seconds)
-        with launch.activated_environment() as imagej_target:
-            while True:
-                try:
-                    gateway = imagej_module.init(imagej_target, mode=mode)
-                    break
-                except Exception as exc:
-                    retry_delay = next(retry_delays, None)
-                    if retry_delay is None or scyjava_module.jvm_started():
-                        raise ImageJRuntimeUnavailableError(
-                            f"Could not initialize {self.distribution.label} with "
-                            f"bundled Java {self.java_version}."
-                        ) from exc
-                    logger.warning(
-                        "ImageJ initialization failed before JVM startup; retrying %s "
-                        "in %.1f seconds: %s",
-                        self.distribution.label,
-                        retry_delay,
-                        exc,
-                    )
-                    time.sleep(retry_delay)
-        self.require_compatible_active_java(scyjava_module)
-        self.distribution.require_compatible_gateway(gateway)
-        return gateway
+        try:
+            launch = self.distribution.materialize()
+            self.configure_java(scyjava_module)
+            retry_delays = iter(self.initialization_retry_delays_seconds)
+            with launch.activated_environment() as imagej_target:
+                while True:
+                    try:
+                        gateway = imagej_module.init(imagej_target, mode=mode)
+                        break
+                    except Exception as exc:
+                        retry_delay = next(retry_delays, None)
+                        if retry_delay is None or scyjava_module.jvm_started():
+                            raise ImageJRuntimeUnavailableError(
+                                f"Could not initialize {self.distribution.label} with "
+                                f"bundled Java {self.java_version}."
+                            ) from exc
+                        logger.warning(
+                            "ImageJ initialization failed before JVM startup; retrying %s "
+                            "in %.1f seconds: %s",
+                            self.distribution.label,
+                            retry_delay,
+                            exc,
+                        )
+                        time.sleep(retry_delay)
+            self.require_compatible_active_java(scyjava_module)
+            self.distribution.require_compatible_gateway(gateway)
+            return gateway
+        finally:
+            # JNI creates a non-daemon attachment on the bootstrap thread.
+            # Its lifetime is initialization, not the caller's executor.
+            if scyjava_module.jvm_started():
+                scyjava_module.jimport("java.lang.Thread").detach()
 
     def configure_java(self, scyjava_module: Any) -> None:
         """Make the bundle the sole fresh-JVM classpath and Java authority."""
@@ -99,9 +112,10 @@ class ImageJRuntimePolicy:
     def _configure_controlled_jvm_shutdown() -> None:
         """Require explicit JVM destruction while Python runtime state is valid."""
 
-        import jpype.config
-
-        jpype.config.destroy_jvm = True
+        configuration = cast(
+            JPypeShutdownConfig, FileFormatDependency.JPYPE_CONFIG.load(),
+        )
+        configuration.destroy_jvm = True
 
     def require_compatible_active_java(self, scyjava_module: Any) -> None:
         """Reject a JVM whose feature version differs from this declaration."""
