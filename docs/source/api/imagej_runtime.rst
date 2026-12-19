@@ -25,7 +25,6 @@ policy:
 Public declarations
 -------------------
 
-.. autoclass:: polystore.imagej_distribution.ImageJDistributionABC
 
 .. autoclass:: polystore.imagej_distribution.ImageJRuntimeLaunch
 
@@ -33,7 +32,6 @@ Public declarations
 
 .. autoclass:: polystore.imagej_distribution.ImageJArchiveDownloadPolicy
 
-.. autoclass:: polystore.imagej_distribution.ImageJRuntimeOverlay
 
 .. autoclass:: polystore.imagej_distribution.FijiArchiveDistribution
 
