@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, ExitStack, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+import os
 from pathlib import Path
 from threading import Lock
 from typing import Any
@@ -26,20 +28,128 @@ class BioFormatsJavaUnavailableError(RuntimeError):
 
 
 @dataclass(frozen=True, slots=True)
+class _BioFormatsContainerKey:
+    """On-disk container identity used to reuse and invalidate idle Java readers."""
+
+    resolved_path: Path
+    mtime_ns: int
+    size: int
+
+    @classmethod
+    def for_path(cls, source_path: str | Path) -> _BioFormatsContainerKey | None:
+        resolved = Path(source_path).resolve()
+        try:
+            stat = os.stat(resolved)
+        except OSError:
+            return None
+        return cls(resolved_path=resolved, mtime_ns=stat.st_mtime_ns, size=stat.st_size)
+
+
+@dataclass(frozen=True, slots=True)
+class _PooledReaderEntry:
+    """One idle Java reader and its parsed OME metadata store."""
+
+    reader: Any
+    metadata: Any
+
+
+class _BioFormatsReaderPool:
+    """Bounded, thread-safe LRU pool of idle Bio-Formats readers per container stamp."""
+
+    def __init__(self, *, max_idle: int = 8) -> None:
+        self._lock = Lock()
+        self._max_idle = max_idle
+        self._idle: OrderedDict[_BioFormatsContainerKey, list[_PooledReaderEntry]] = (
+            OrderedDict()
+        )
+        self._idle_count = 0
+
+    def acquire(self, key: _BioFormatsContainerKey) -> _PooledReaderEntry | None:
+        stale: list[_PooledReaderEntry] = []
+        with self._lock:
+            stale.extend(self._pop_stale_locked(key))
+            bucket = self._idle.get(key)
+            if not bucket:
+                entry = None
+            else:
+                entry = bucket.pop()
+                self._idle_count -= 1
+                if bucket:
+                    self._idle.move_to_end(key)
+                else:
+                    del self._idle[key]
+        for obsolete in stale:
+            obsolete.reader.close()
+        return entry
+
+    def release(
+        self,
+        key: _BioFormatsContainerKey,
+        entry: _PooledReaderEntry,
+    ) -> list[_PooledReaderEntry]:
+        evicted: list[_PooledReaderEntry] = []
+        with self._lock:
+            evicted.extend(self._pop_stale_locked(key))
+            bucket = self._idle.setdefault(key, [])
+            bucket.append(entry)
+            self._idle_count += 1
+            self._idle.move_to_end(key)
+            while self._idle_count > self._max_idle and self._idle:
+                oldest_key, oldest_bucket = next(iter(self._idle.items()))
+                evicted.append(oldest_bucket.pop(0))
+                self._idle_count -= 1
+                if not oldest_bucket:
+                    del self._idle[oldest_key]
+        return evicted
+
+    def close_all(self) -> None:
+        with self._lock:
+            entries = [entry for bucket in self._idle.values() for entry in bucket]
+            self._idle.clear()
+            self._idle_count = 0
+        for entry in entries:
+            entry.reader.close()
+
+    def _pop_stale_locked(
+        self,
+        current_key: _BioFormatsContainerKey,
+    ) -> list[_PooledReaderEntry]:
+        stale_keys = [
+            key
+            for key in self._idle
+            if key.resolved_path == current_key.resolved_path and key != current_key
+        ]
+        stale: list[_PooledReaderEntry] = []
+        for stale_key in stale_keys:
+            bucket = self._idle.pop(stale_key)
+            self._idle_count -= len(bucket)
+            stale.extend(bucket)
+        return stale
+
+
+@dataclass(slots=True)
 class BioFormatsOpenedReader(AbstractContextManager["BioFormatsOpenedReader"]):
-    """Own one container's Java reader, OME metadata, and plane decoding."""
+    """Lease one container's Java reader, OME metadata, and plane decoding."""
 
     reader: Any
     metadata: Any
     context: BioFormatsJavaContext
+    _release_callback: Callable[[bool], None] = field(repr=False)
+    _released: bool = field(default=False, init=False, repr=False)
+
+    def _finish(self, *, discard: bool) -> None:
+        if self._released:
+            return
+        self._released = True
+        self._release_callback(discard)
 
     def close(self) -> None:
-        self.reader.close()
+        self._finish(discard=False)
 
     def __exit__(
         self, exception_type: object, exception: object, traceback: object,
     ) -> None:
-        self.close()
+        self._finish(discard=exception_type is not None)
 
     def select_series(self, series_index: int) -> None:
         self.reader.setSeries(series_index)
@@ -117,6 +227,7 @@ class BioFormatsJavaContext:
         self.imagej = imagej_module
         self.scyjava = scyjava_module
         self._lifecycle_lock = Lock()
+        self._reader_pool = _BioFormatsReaderPool()
         self.ij = None
         self.ImageReader = None
         self.MetadataTools = None
@@ -181,8 +292,9 @@ class BioFormatsJavaContext:
             FIJI_IMAGEJ_RUNTIME.shutdown(gateway, self.scyjava)
 
     def _detach_gateway(self) -> Any | None:
-        """Clear and return the currently owned ImageJ gateway."""
+        """Close pooled readers and clear the currently owned ImageJ gateway."""
 
+        self._reader_pool.close_all()
         gateway = self.ij
         self.ij = None
         self.ImageReader = None
@@ -209,19 +321,49 @@ class BioFormatsJavaContext:
         if context is not None:
             context.shutdown()
 
+    def _release_opened_reader(
+        self,
+        expected_gateway: Any,
+        key: _BioFormatsContainerKey,
+        entry: _PooledReaderEntry,
+        discard: bool,
+    ) -> None:
+        with self._lifecycle_lock:
+            if discard or self.ij is not expected_gateway:
+                to_close = [entry]
+            else:
+                to_close = self._reader_pool.release(key, entry)
+        for obsolete in to_close:
+            obsolete.reader.close()
+
     def open_reader(self, source_path: str | Path) -> BioFormatsOpenedReader:
         self.ensure_initialized()
-        metadata = self.MetadataTools.createOMEXMLMetadata()
-        opened = BioFormatsOpenedReader(
-            reader=self.ImageReader(), metadata=metadata, context=self,
+        gateway = self.ij
+        key = _BioFormatsContainerKey.for_path(source_path)
+        entry = self._reader_pool.acquire(key) if key is not None else None
+        if entry is None:
+            metadata = self.MetadataTools.createOMEXMLMetadata()
+            reader = self.ImageReader()
+            with ExitStack() as opening:
+                opening.callback(reader.close)
+                reader.setFlattenedResolutions(False)
+                reader.setMetadataStore(metadata)
+                reader.setId(str(source_path))
+                opening.pop_all()
+            entry = _PooledReaderEntry(reader=reader, metadata=metadata)
+        release_callback: Callable[[bool], None]
+        if key is None:
+            release_callback = lambda _discard, r=entry.reader: r.close()
+        else:
+            release_callback = lambda discard, gw=gateway, k=key, e=entry: (
+                self._release_opened_reader(gw, k, e, discard)
+            )
+        return BioFormatsOpenedReader(
+            reader=entry.reader,
+            metadata=entry.metadata,
+            context=self,
+            _release_callback=release_callback,
         )
-        with ExitStack() as opening:
-            opening.callback(opened.close)
-            opened.reader.setFlattenedResolutions(False)
-            opened.reader.setMetadataStore(metadata)
-            opened.reader.setId(str(source_path))
-            opening.pop_all()
-            return opened
 
     def declares_path(self, source_path: str | Path) -> bool:
         """Return whether Bio-Formats positively identifies this source path."""
