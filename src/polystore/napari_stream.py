@@ -19,15 +19,17 @@ from zmqruntime.viewer_protocol import (
     ViewerWireValue,
 )
 
-from .constants import Backend
 from polystore.roi_converters import rois_to_napari_shapes
+
+from .constants import Backend
 from .streaming import (
     FilePath,
     RoiStreamPayload,
     StreamingBackend,
-    StreamingItemPreparationRequest,
+    StreamingItemPath,
 )
 from .streaming.viewer_transport import ViewerStreamItemPayload
+from .streaming_constants import StreamingDataType
 
 logger = logging.getLogger(__name__)
 
@@ -67,21 +69,16 @@ class NapariStreamingBackend(StreamingBackend):
             ViewerBatchItemWireField.SHAPES.value: shapes_data,
         }
 
-    def _prepare_batch_item(
+    def _prepare_roi_batch_item(
         self,
-        request: StreamingItemPreparationRequest,
+        rois: RoiStreamPayload,
+        item_path: StreamingItemPath,
+        streaming_data_type: StreamingDataType,
     ) -> ViewerStreamItemPayload:
-        if request.streaming_data_type.uses_napari_vector_payload:
-            item_data = self._prepare_shapes_data(
-                request.data,
-                request.item_path.value,
-            )
-        else:
-            item_data = self.create_shared_memory_payload(
-                request.data,
-                request.item_path.value,
-            )
         return ViewerStreamItemPayload(
-            item_payload=item_data,
-            streaming_data_type=request.streaming_data_type,
+            item_payload=self._prepare_shapes_data(
+                rois,
+                item_path.value,
+            ),
+            streaming_data_type=streaming_data_type,
         )

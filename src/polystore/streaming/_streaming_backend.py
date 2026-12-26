@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import time
 import uuid
+from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from multiprocessing import resource_tracker, shared_memory
@@ -20,6 +21,7 @@ from typing import TypeAlias
 
 import numpy as np
 import zmq
+from zmqruntime import queue_tracker
 from zmqruntime.ack_listener import GlobalAckListener
 from zmqruntime.config import ZMQConfig
 from zmqruntime.messages import AckReturnRoute, ImageTransferIdentity
@@ -170,13 +172,94 @@ class StreamingItemPath:
         return Path(self.value).name.lower().endswith(ROI_ZIP_EXTENSION)
 
 
-@dataclass(frozen=True)
-class StreamingItemPreparationRequest:
-    """Inputs needed to prepare one payload for a viewer batch item."""
+class StreamingItemPreparationRequest(ABC):
+    """Nominal batch-item preparation request dispatching image vs ROI encoding."""
 
-    data: StreamablePayload
     item_path: StreamingItemPath
-    streaming_data_type: StreamingDataType
+
+    @property
+    @abstractmethod
+    def data(self) -> StreamablePayload:
+        """Return the underlying streamable payload."""
+
+    @property
+    @abstractmethod
+    def streaming_data_type(self) -> StreamingDataType:
+        """Return the canonical semantic streaming data type for this item."""
+
+    @abstractmethod
+    def prepare_for_backend(
+        self,
+        backend: StreamingBackend,
+    ) -> ViewerStreamItemPayload:
+        """Encode this item through ``backend``'s viewer-specific protocol."""
+
+    @staticmethod
+    def from_payload(
+        data: StreamablePayload,
+        item_path: StreamingItemPath,
+    ) -> StreamingItemPreparationRequest:
+        """Decode one streamable payload and target path into a nominal request."""
+        if not isinstance(data, Sequence) or isinstance(data, (str, bytes, np.ndarray)):
+            return ImageItemPreparationRequest(item_path=item_path, image_data=data)
+        if len(data) == 0:
+            if item_path.is_roi_archive:
+                return RoiItemPreparationRequest(item_path=item_path, rois=())
+            return ImageItemPreparationRequest(item_path=item_path, image_data=data)
+        if not isinstance(data[0], ROI):
+            return ImageItemPreparationRequest(item_path=item_path, image_data=data)
+        return RoiItemPreparationRequest(
+            item_path=item_path,
+            rois=tuple(item for item in data if isinstance(item, ROI)),
+        )
+
+
+@dataclass(frozen=True)
+class ImageItemPreparationRequest(StreamingItemPreparationRequest):
+    """Preparation request for a shared-memory array payload item."""
+
+    item_path: StreamingItemPath
+    image_data: StreamablePayload
+
+    @property
+    def data(self) -> StreamablePayload:
+        return self.image_data
+
+    @property
+    def streaming_data_type(self) -> StreamingDataType:
+        return StreamingDataType.IMAGE
+
+    def prepare_for_backend(
+        self,
+        backend: StreamingBackend,
+    ) -> ViewerStreamItemPayload:
+        return backend._prepare_image_batch_item(self.image_data, self.item_path)
+
+
+@dataclass(frozen=True)
+class RoiItemPreparationRequest(StreamingItemPreparationRequest):
+    """Preparation request for a vector/ROI sequence payload item."""
+
+    item_path: StreamingItemPath
+    rois: tuple[ROI, ...]
+
+    @property
+    def data(self) -> RoiStreamPayload:
+        return self.rois
+
+    @property
+    def streaming_data_type(self) -> StreamingDataType:
+        return ROIShape.streaming_data_type_for_rois(self.rois)
+
+    def prepare_for_backend(
+        self,
+        backend: StreamingBackend,
+    ) -> ViewerStreamItemPayload:
+        return backend._prepare_roi_batch_item(
+            self.rois,
+            self.item_path,
+            self.streaming_data_type,
+        )
 
 
 @dataclass(frozen=True)
@@ -264,17 +347,7 @@ def detect_streaming_data_type(
     item_path: StreamingItemPath,
 ) -> StreamingDataType:
     """Detect the viewer payload kind for one streamed object."""
-    if not isinstance(data, Sequence) or isinstance(data, (str, bytes, np.ndarray)):
-        return StreamingDataType.IMAGE
-    if len(data) == 0:
-        return (
-            ROIShape.streaming_data_type_for_rois(())
-            if item_path.is_roi_archive
-            else StreamingDataType.IMAGE
-        )
-    if not isinstance(data[0], ROI):
-        return StreamingDataType.IMAGE
-    return ROIShape.streaming_data_type_for_rois([item for item in data if isinstance(item, ROI)])
+    return StreamingItemPreparationRequest.from_payload(data, item_path).streaming_data_type
 
 
 def _collect_component_names_metadata(
@@ -317,13 +390,8 @@ def _prepare_streaming_batch_item_payloads(
         image_id = str(uuid.uuid4())
         image_ids.append(image_id)
 
-        streaming_data_type = detect_streaming_data_type(data, item_path)
         item_payload = backend._prepare_batch_item(
-            StreamingItemPreparationRequest(
-                data=data,
-                item_path=item_path,
-                streaming_data_type=streaming_data_type,
-            )
+            StreamingItemPreparationRequest.from_payload(data, item_path)
         )
         routed_payload = dict(item_payload.item_payload)
         routed_payload.update(ImageTransferIdentity(image_id, request.return_route).to_dict())
@@ -467,8 +535,8 @@ class StreamingBackend(DataSink):
 
     def _filter_streamable_files(
         self,
-        data_list: list[StreamablePayload],
-        file_paths: list[FilePath],
+        data_list: Sequence[StreamablePayload],
+        identifiers: Sequence[FilePath],
     ) -> tuple[list[StreamablePayload], list[FilePath], list[FilePath]]:
         """
         Filter data to only include files with supported extensions.
@@ -484,7 +552,7 @@ class StreamingBackend(DataSink):
         filtered_paths = []
         skipped_paths = []
 
-        for data, path in zip(data_list, file_paths, strict=False):
+        for data, path in zip(data_list, identifiers, strict=False):
             if self.accepts_payload(data, path):
                 filtered_data.append(data)
                 filtered_paths.append(path)
@@ -501,9 +569,9 @@ class StreamingBackend(DataSink):
 
     def __init__(self, transport_config: ZMQConfig = POLYSTORE_ZMQ_CONFIG):
         """Initialize ZeroMQ and shared memory infrastructure."""
-        self._publishers = {}
-        self._context = None
-        self._shared_memory_blocks = {}
+        self._publishers: dict[str, zmq.Socket] = {}
+        self._context: zmq.Context | None = None
+        self._shared_memory_blocks: dict[str, shared_memory.SharedMemory] = {}
         self._transport_config = transport_config
 
     def create_shared_memory_payload(
@@ -532,9 +600,7 @@ class StreamingBackend(DataSink):
             port: Port number for tracker lookup
             image_ids: List of image IDs to register
         """
-        from zmqruntime.queue_tracker import GlobalQueueTrackerRegistry
-
-        registry = GlobalQueueTrackerRegistry()
+        registry = queue_tracker.GlobalQueueTrackerRegistry()
         tracker = registry.get_or_create_tracker(
             transport_endpoint.port,
             self.VIEWER_TYPE,
@@ -554,11 +620,29 @@ class StreamingBackend(DataSink):
                 except Exception as e:
                     logger.warning(f"Failed to cleanup shared memory {shm_name}: {e}")
 
+    def _prepare_image_batch_item(
+        self,
+        data: StreamablePayload,
+        item_path: StreamingItemPath,
+    ) -> ViewerStreamItemPayload:
+        return ViewerStreamItemPayload(
+            item_payload=self.create_shared_memory_payload(data, item_path.value),
+            streaming_data_type=StreamingDataType.IMAGE,
+        )
+
+    def _prepare_roi_batch_item(
+        self,
+        rois: RoiStreamPayload,
+        item_path: StreamingItemPath,
+        streaming_data_type: StreamingDataType,
+    ) -> ViewerStreamItemPayload:
+        raise NotImplementedError
+
     def _prepare_batch_item(
         self,
         request: StreamingItemPreparationRequest,
     ) -> ViewerStreamItemPayload:
-        raise NotImplementedError
+        return request.prepare_for_backend(self)
 
     def display_payload_extra(
         self,
@@ -590,16 +674,16 @@ class StreamingBackend(DataSink):
 
     def save_batch(
         self,
-        data_list: list[StreamablePayload],
-        file_paths: list[FilePath],
+        data_list: Sequence[StreamablePayload],
+        identifiers: Sequence[FilePath],
         **kwargs,
     ) -> None:
         """Stream a batch of image or ROI payloads to this viewer."""
-        data_list, file_paths, _skipped_paths = self._filter_streamable_files(
+        streamable_data, file_paths, _skipped_paths = self._filter_streamable_files(
             data_list,
-            file_paths,
+            identifiers,
         )
-        if not data_list:
+        if not streamable_data:
             return
 
         stream_request = ViewerStreamBackendKwargs.from_kwargs(kwargs).stream_request
@@ -613,7 +697,7 @@ class StreamingBackend(DataSink):
         built_batch = build_streaming_batch_message(
             self,
             StreamingBatchMessageRequest(
-                data_list=data_list,
+                data_list=streamable_data,
                 file_paths=file_paths,
                 stream_request=stream_request,
                 component_names_request=self.component_names_request(stream_request),
@@ -630,8 +714,10 @@ class StreamingBackend(DataSink):
         )
         url = transport_endpoint.data_url(transport_config)
 
-        if self._context is None:
-            self._context = zmq.Context()
+        context = self._context
+        if context is None:
+            context = zmq.Context()
+            self._context = context
 
         viewer_name = str(self.VIEWER_TYPE).title()
         viewer_label = viewer_name.upper()
@@ -639,7 +725,7 @@ class StreamingBackend(DataSink):
             viewer_name=viewer_name,
             timeout_ms=DEFAULT_VIEWER_ACK_TIMEOUT_MS,
         )
-        socket = self._context.socket(zmq.REQ)
+        socket = context.socket(zmq.REQ)
         ack_policy.apply_socket_options(socket)
         socket.connect(url)
         time.sleep(0.1)
@@ -676,18 +762,18 @@ class StreamingBackend(DataSink):
         # owner and releases each block only after that transfer boundary.
         self._cleanup_shared_memory_blocks(built_batch.batch_images, unlink=True)
 
-    def save(self, data: StreamablePayload | str, file_path: FilePath, **kwargs) -> None:
+    def save(self, data: StreamablePayload | str, identifier: FilePath, **kwargs) -> None:
         """
         Stream single item (common for all streaming backends).
 
         Args:
             data: Data to stream
-            file_path: Path identifier
+            identifier: Path identifier
             **kwargs: Backend-specific arguments
         """
         if isinstance(data, str):
             return  # Ignore text data
-        self.save_batch([data], [file_path], **kwargs)
+        self.save_batch([data], [identifier], **kwargs)
 
     def cleanup(self) -> None:
         """Clean up owned shared-memory and ZeroMQ resources."""
