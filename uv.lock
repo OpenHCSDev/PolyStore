@@ -253,16 +253,16 @@ wheels = [
 
 [[package]]
 name = "arraybridge"
-version = "0.5.0"
+version = "0.5.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "metaclass-registry" },
     { name = "numpy" },
     { name = "python-introspect" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/dd/e0/d9bf8fff91238becf13a6abb0cd0b48e8cd71ed6c945e1b1285dd13e53c9/arraybridge-0.5.0.tar.gz", hash = "sha256:43ae14f682884bd1f6a3e76f5b8967f0a3da0b630a68861a466d2474992169f6", size = 114594, upload-time = "2026-10-12T19:21:08.16Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/17/ea/a64dd11fda6e47f965c4cd2d4e43468b9011af8e9d21b0c60afeedd1c080/arraybridge-0.5.3.tar.gz", hash = "sha256:d24ecac78ad0b0b17e3e5f4314dc0e7b5fcdcaa2cbbc05747c9525013a615e95", size = 136986, upload-time = "2026-12-26T17:48:25.875Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/2c/0a/85073cf0b4498108eb6f622856005841b512d457ccf1cd02d7b0fc2e9344/arraybridge-0.5.0-py3-none-any.whl", hash = "sha256:86dc05b609c94002cebaf40f632eab6d3872a848ce23272b828a348f312ea341", size = 38590, upload-time = "2026-10-12T19:21:07.019Z" },
+    { url = "https://files.pythonhosted.org/packages/c8/cf/4ec62e20bc2defd605703d2fb54107f955a33c04f19a942ec781dfba3378/arraybridge-0.5.3-py3-none-any.whl", hash = "sha256:9747eedf81ecf49aa75ca951101d494164bea4fe58993f6af6e11020348dc6a0", size = 43981, upload-time = "2026-12-26T17:48:24.812Z" },
 ]
 
 [[package]]
@@ -1993,11 +1993,11 @@ wheels = [
 
 [[package]]
 name = "metaclass-registry"
-version = "0.4.0"
+version = "0.5.4"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/ce/a7/480cac5c73f0b5b50359ce2b5248d816b331b8d104e5ffb0741de669c020/metaclass_registry-0.4.0.tar.gz", hash = "sha256:b66fce0cbeb6460d7835103d4206dd11be4b607247db75608a843e2e57b60fd3", size = 45713, upload-time = "2026-10-12T12:11:39.549Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/9e/8b/5dfae1a45eca196c1719885079e098feea597cfdd736677a45c81bb676aa/metaclass_registry-0.5.4.tar.gz", hash = "sha256:0d5cf65c5a1100fc26609d997917460ace85e313349217c51cd4f751c619c32f", size = 59529, upload-time = "2026-12-26T18:24:23.988Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/40/e9/cc748c2779cea13bae6f89f7db2e0f5ba5da47c5a9380c7c0eb73adf7ce7/metaclass_registry-0.4.0-py3-none-any.whl", hash = "sha256:9b68043883edafd5da04d171f3aeeb14e5fa27094ffcb154d959832091a91dcd", size = 33389, upload-time = "2026-10-12T12:11:38.121Z" },
+    { url = "https://files.pythonhosted.org/packages/39/6f/1c716b52d11a1b2da9176c0e2af3bf18680576df132b9e726651805cabf6/metaclass_registry-0.5.4-py3-none-any.whl", hash = "sha256:e41b4681ef7bbb477dcd914d77e0504faff1344f9736bf7715253f607d5c9c97", size = 44560, upload-time = "2026-12-26T18:24:22.746Z" },
 ]
 
 [[package]]
@@ -2957,7 +2957,7 @@ wheels = [
 
 [[package]]
 name = "polystore"
-version = "0.6.15"
+version = "0.6.16"
 source = { editable = "." }
 dependencies = [
     { name = "arraybridge" },
@@ -3047,7 +3047,7 @@ torch = [
 
 [package.metadata]
 requires-dist = [
-    { name = "arraybridge", specifier = ">=0.5.0,<0.6" },
+    { name = "arraybridge", specifier = ">=0.5.3,<0.6" },
     { name = "black", marker = "extra == 'dev'", specifier = ">=23.0.0" },
     { name = "coverage", marker = "extra == 'dev'", specifier = ">=7.3.2" },
     { name = "cucim-cu12", marker = "extra == 'gpu'", specifier = ">=25.6.0,<26.0.0" },
@@ -3065,7 +3065,7 @@ requires-dist = [
     { name = "jax-cuda12-plugin", marker = "extra == 'gpu'", specifier = ">=0.5.3,<0.6.0" },
     { name = "jaxlib", marker = "extra == 'gpu'", specifier = ">=0.5.3,<0.6.0" },
     { name = "jpype1", marker = "extra == 'dev'", specifier = ">=1.4.0" },
-    { name = "metaclass-registry", specifier = ">=0.4.0" },
+    { name = "metaclass-registry", specifier = ">=0.5.4" },
     { name = "numcodecs", specifier = ">=0.16.6" },
     { name = "numpy", specifier = ">=1.26.0" },
     { name = "ome-zarr", specifier = ">=0.12.2" },
@@ -3099,7 +3099,7 @@ requires-dist = [
     { name = "torch", marker = "extra == 'torch'", specifier = ">=2.0.0" },
     { name = "torchvision", marker = "extra == 'gpu'", specifier = ">=0.21.0,<0.23.0" },
     { name = "zarr", specifier = ">=3.1.3" },
-    { name = "zmqruntime", specifier = ">=0.6.4" },
+    { name = "zmqruntime", specifier = ">=0.6.9" },
 ]
 provides-extras = ["zarr", "torch", "jax", "tensorflow", "cupy", "streaming", "omero", "bioformats", "all", "dev", "docs", "gpu"]
 
@@ -3557,15 +3557,16 @@ wheels = [
 
 [[package]]
 name = "python-introspect"
-version = "0.2.5"
+version = "0.4.8"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "annotated-types" },
     { name = "metaclass-registry" },
+    { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f6/7c/f3e5ae3cdc5ebe770077a112a2c17a2ff170ddc20e789d3c32292764bf43/python_introspect-0.2.5.tar.gz", hash = "sha256:c06cc644c5f9deac5a539519017f81fe8de615ed8c0bb6a9638fe0d2ff5a48f8", size = 55982, upload-time = "2026-10-10T16:53:51.994Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c9/eb/22e6d39f89b0d5c3cf364f31600c5dee630e53cf1af49eb3e82c29930756/python_introspect-0.4.8.tar.gz", hash = "sha256:1716cd00b1202421323bf7d608f2a836cce60bcd1fe9f762b3e5a3579aaad7dd", size = 64818, upload-time = "2026-12-20T02:19:09.501Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ea/91/c54752c7440800faec6ac3c81712995e2a200c5a052d03d76f610375ca56/python_introspect-0.2.5-py3-none-any.whl", hash = "sha256:384d4abb979eb0e373eadba4ff879bc04fab829afd7c3822530bcfd9c42d8e96", size = 42460, upload-time = "2026-10-10T16:53:50.787Z" },
+    { url = "https://files.pythonhosted.org/packages/ad/88/4fb54b65cec3f6a8c38f81c0dbc3a2fd235e7cea07eacbd5bfdcd48aa69a/python_introspect-0.4.8-py3-none-any.whl", hash = "sha256:2d2cd5fdcaaa70854ede3ce177b202412297cf49fa091f8ab78c5bc69191308c", size = 48660, upload-time = "2026-12-20T02:19:08.626Z" },
 ]
 
 [[package]]
@@ -5081,7 +5082,7 @@ wheels = [
 
 [[package]]
 name = "zmqruntime"
-version = "0.6.4"
+version = "0.6.9"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "annotated-types" },
@@ -5093,7 +5094,7 @@ dependencies = [
     { name = "pyzmq" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/82/64/df1de7577e7ae986625feb242e217477bc2dd29b9e905754324911f17eb1/zmqruntime-0.6.4.tar.gz", hash = "sha256:8e980bc4d0a2945c65d1dc94e9eb4d1a8599c9ee9cff680fe828ec9bda59314b", size = 727576, upload-time = "2026-10-12T12:35:33.155Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/57/8b/e48ab4d8babe67f3905a0f92a58b9b6fc0a6ec17e2aa09004a1b1503e462/zmqruntime-0.6.9.tar.gz", hash = "sha256:548d60d125bf6fa3d1028d563b379deaf8c2284ea8d484b827f812265e84802b", size = 727151, upload-time = "2026-12-26T17:49:51.866Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1c/77/7451f76f64db3e9616461746be8841183962fb947df11cbc2e960071a371/zmqruntime-0.6.4-py3-none-any.whl", hash = "sha256:6869ecb54b1b4487007e0f07e8edcd9e48bf9616b544201793cd830c33e5dde2", size = 99055, upload-time = "2026-10-12T12:35:31.994Z" },
+    { url = "https://files.pythonhosted.org/packages/6a/e7/3f1a76e1c5f6329c40c825b236f97febeeee8cce2b196184ffe3338c148e/zmqruntime-0.6.9-py3-none-any.whl", hash = "sha256:2a0bc9840817a87fee9a8fdd99dbf3a71da6e3a223bab352ea7ddf6d1bf160aa", size = 97574, upload-time = "2026-12-26T17:49:50.716Z" },
 ]
