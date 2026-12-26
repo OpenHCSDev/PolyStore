@@ -24,10 +24,11 @@ from .roi_converters import FijiROIConverter
 from .streaming import (
     FilePath,
     RoiStreamPayload,
+    StreamablePayload,
     StreamingBackend,
     StreamingBuiltBatch,
     StreamingComponentNamesRequest,
-    StreamingItemPreparationRequest,
+    StreamingItemPath,
 )
 from .streaming.viewer_transport import ViewerStreamItemPayload, ViewerStreamRequest
 from .streaming_constants import StreamingDataType
@@ -113,42 +114,39 @@ class FijiStreamingBackend(StreamingBackend):
             ViewerBatchItemWireField.ROIS.value: rois_encoded,
         }
 
-    def _prepare_batch_item(
+    def _prepare_image_batch_item(
         self,
-        request: StreamingItemPreparationRequest,
+        data: StreamablePayload,
+        item_path: StreamingItemPath,
     ) -> ViewerStreamItemPayload:
         logger.info(
-            "🔍 FIJI BACKEND: Detected data type: %s for path: %s",
-            request.streaming_data_type,
-            request.item_path.value,
+            "🔍 FIJI BACKEND: Preparing image data for %s",
+            item_path.value,
         )
-        if request.streaming_data_type.uses_fiji_roi_payload:
-            logger.info(
-                "🔍 FIJI BACKEND: Preparing ROI data for %s",
-                request.item_path.value,
-            )
-            item_data = self._prepare_rois_data(
-                request.data,
-                request.item_path.value,
-            )
-            output_streaming_data_type = StreamingDataType.ROIS
-            if ViewerBatchItemWireField.ROIS.value not in item_data:
-                raise ValueError("Fiji ROI payload missing required 'rois' field")
-            logger.info(
-                "🔍 FIJI BACKEND: ROI data prepared: %d ROIs",
-                len(item_data[ViewerBatchItemWireField.ROIS.value]),
-            )
-        else:
-            logger.info(
-                "🔍 FIJI BACKEND: Preparing image data for %s",
-                request.item_path.value,
-            )
-            item_data = self.create_shared_memory_payload(
-                request.data,
-                request.item_path.value,
-            )
-            output_streaming_data_type = StreamingDataType.IMAGE
+        return super()._prepare_image_batch_item(data, item_path)
+
+    def _prepare_roi_batch_item(
+        self,
+        rois: RoiStreamPayload,
+        item_path: StreamingItemPath,
+        streaming_data_type: StreamingDataType,
+    ) -> ViewerStreamItemPayload:
+        logger.info(
+            "🔍 FIJI BACKEND: Preparing %s ROI data for %s",
+            streaming_data_type,
+            item_path.value,
+        )
+        item_data = self._prepare_rois_data(
+            rois,
+            item_path.value,
+        )
+        if ViewerBatchItemWireField.ROIS.value not in item_data:
+            raise ValueError("Fiji ROI payload missing required 'rois' field")
+        logger.info(
+            "🔍 FIJI BACKEND: ROI data prepared: %d ROIs",
+            len(item_data[ViewerBatchItemWireField.ROIS.value]),
+        )
         return ViewerStreamItemPayload(
             item_payload=item_data,
-            streaming_data_type=output_streaming_data_type,
+            streaming_data_type=StreamingDataType.ROIS,
         )

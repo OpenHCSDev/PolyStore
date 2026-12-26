@@ -44,7 +44,7 @@ class MetadataProbeStreamingBackend(StreamingBackend):
             streaming_data_type=StreamingDataType.IMAGE,
         )
 
-    def save_batch(self, data_list, file_paths, **kwargs):
+    def save_batch(self, data_list, identifiers, **kwargs):
         raise NotImplementedError
 
 

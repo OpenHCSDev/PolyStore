@@ -3099,7 +3099,7 @@ requires-dist = [
     { name = "torch", marker = "extra == 'torch'", specifier = ">=2.0.0" },
     { name = "torchvision", marker = "extra == 'gpu'", specifier = ">=0.21.0,<0.23.0" },
     { name = "zarr", specifier = ">=3.1.3" },
-    { name = "zmqruntime", specifier = ">=0.6.9" },
+    { name = "zmqruntime", specifier = ">=0.6.10" },
 ]
 provides-extras = ["zarr", "torch", "jax", "tensorflow", "cupy", "streaming", "omero", "bioformats", "all", "dev", "docs", "gpu"]
 
@@ -5082,7 +5082,7 @@ wheels = [
 
 [[package]]
 name = "zmqruntime"
-version = "0.6.9"
+version = "0.6.10"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "annotated-types" },
@@ -5094,7 +5094,7 @@ dependencies = [
     { name = "pyzmq" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/57/8b/e48ab4d8babe67f3905a0f92a58b9b6fc0a6ec17e2aa09004a1b1503e462/zmqruntime-0.6.9.tar.gz", hash = "sha256:548d60d125bf6fa3d1028d563b379deaf8c2284ea8d484b827f812265e84802b", size = 727151, upload-time = "2026-12-26T17:49:51.866Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/55/b8/f8c7a245ba29904da183b5adc9ab21fe704c6c830b0367fa683936850fd4/zmqruntime-0.6.10.tar.gz", hash = "sha256:c1b836f687c0bf799327f66b0658239c146382e0e5dca5a264deea047d19c01e", size = 728233, upload-time = "2026-12-26T20:42:31.02Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/6a/e7/3f1a76e1c5f6329c40c825b236f97febeeee8cce2b196184ffe3338c148e/zmqruntime-0.6.9-py3-none-any.whl", hash = "sha256:2a0bc9840817a87fee9a8fdd99dbf3a71da6e3a223bab352ea7ddf6d1bf160aa", size = 97574, upload-time = "2026-12-26T17:49:50.716Z" },
+    { url = "https://files.pythonhosted.org/packages/d9/7d/aba47dc3ab1eb1c74cd8ec8c1cc43fc71f9c0102844d8ba92e80e50c5dc6/zmqruntime-0.6.10-py3-none-any.whl", hash = "sha256:fc9f973c254c3c3b2036a0eca8bd8546c496b2e8256a6051018b1e9dbfaa4d34", size = 97780, upload-time = "2026-12-26T20:42:29.686Z" },
 ]
