@@ -25,6 +25,7 @@ from zmqruntime.config import ZMQConfig
 from zmqruntime.messages import AckReturnRoute, ImageTransferIdentity
 from zmqruntime.viewer_protocol import (
     ViewerAckPolicy,
+    ViewerBatchItemPayload,
     ViewerBatchItemWireField,
     ViewerBatchMessagePayload,
     ViewerComponentMetadataPayload,
@@ -35,12 +36,13 @@ from zmqruntime.viewer_protocol import (
     ViewerWireValue,
 )
 
+from polystore.roi import ROI, ROI_ZIP_EXTENSION, ROIShape
+from polystore.zmq_config import POLYSTORE_ZMQ_CONFIG
+
 from ..array_payload import storage_numpy_array
 from ..base import DataSink
 from ..formats import PIXEL_PAYLOAD_EXTENSIONS
-from polystore.roi import ROI, ROI_ZIP_EXTENSION, ROIShape
 from ..streaming_constants import StreamingDataType
-from polystore.zmq_config import POLYSTORE_ZMQ_CONFIG
 from .viewer_transport import (
     DEFAULT_VIEWER_ACK_TIMEOUT_MS,
     ViewerSourceHandlerABC,
@@ -300,13 +302,13 @@ def _collect_component_names_metadata(
     return component_names_metadata
 
 
-def prepare_streaming_batch_items(
+def _prepare_streaming_batch_item_payloads(
     backend: StreamingBackend,
     request: StreamingBatchMessageRequest,
-) -> tuple[list[dict[str, ViewerWireValue]], list[str]]:
-    """Prepare per-item viewer payloads and transmission bookkeeping."""
-    batch_images = []
-    image_ids = []
+) -> tuple[list[ViewerBatchItemPayload], list[str]]:
+    """Prepare nominal per-item viewer payloads and transmission bookkeeping."""
+    item_payloads: list[ViewerBatchItemPayload] = []
+    image_ids: list[str] = []
 
     for index, (data, file_path) in enumerate(
         zip(request.data_list, request.file_paths, strict=False)
@@ -326,7 +328,7 @@ def prepare_streaming_batch_items(
         routed_payload = dict(item_payload.item_payload)
         routed_payload.update(ImageTransferIdentity(image_id, request.return_route).to_dict())
 
-        batch_images.append(
+        item_payloads.append(
             request.stream_request.producer.batch_item_payload(
                 stream_source=request.stream_request.source,
                 item_payload=routed_payload,
@@ -334,10 +336,19 @@ def prepare_streaming_batch_items(
                 file_path=item_path.value,
                 index=index,
                 image_id=image_id,
-            ).to_wire_mapping()
+            )
         )
 
-    return (batch_images, image_ids)
+    return (item_payloads, image_ids)
+
+
+def prepare_streaming_batch_items(
+    backend: StreamingBackend,
+    request: StreamingBatchMessageRequest,
+) -> tuple[list[dict[str, ViewerWireValue]], list[str]]:
+    """Prepare per-item viewer wire payloads and transmission bookkeeping."""
+    item_payloads, image_ids = _prepare_streaming_batch_item_payloads(backend, request)
+    return ([item.to_wire_mapping() for item in item_payloads], image_ids)
 
 
 def _resolve_component_metadata_payload(
@@ -353,7 +364,9 @@ def _resolve_component_metadata_payload(
     dataset_root = request.stream_request.source.identity.dataset_root
     if dataset_root is None:
         if request.component_names_request.verbose and request.component_names_request.log_prefix:
-            logger.warning("%s: No dataset_root in kwargs", request.component_names_request.log_prefix)
+            logger.warning(
+                "%s: No dataset_root in kwargs", request.component_names_request.log_prefix
+            )
         component_names_metadata: dict[str, ViewerWireValue] = {}
     else:
         component_names_metadata = _collect_component_names_metadata(
@@ -378,7 +391,8 @@ def build_streaming_batch_message(
     if len(request.data_list) != len(request.file_paths):
         raise ValueError("data_list and file_paths must have the same length")
 
-    batch_images, image_ids = prepare_streaming_batch_items(backend, request)
+    item_payloads, image_ids = _prepare_streaming_batch_item_payloads(backend, request)
+    batch_images = [item.to_wire_mapping() for item in item_payloads]
     component_metadata_payload = _resolve_component_metadata_payload(
         request,
         batch_images,
@@ -390,7 +404,7 @@ def build_streaming_batch_message(
         )
     )
     message = ViewerBatchMessagePayload.from_parts(
-        images=batch_images,
+        images=item_payloads,
         display_payload=display_payload,
         component_metadata=component_metadata_payload,
         timestamp=time.time(),
