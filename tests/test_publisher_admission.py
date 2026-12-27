@@ -1,6 +1,5 @@
-"""Release tests use the checkout; the built distribution owns its metadata."""
+"""Release workflow delegates tag admission and wheel validation to release-ops."""
 
-import shlex
 import tomllib
 import zipfile
 from email.parser import Parser
@@ -13,13 +12,11 @@ from setuptools import build_meta
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_publisher_installs_the_dev_candidate_editably():
+def test_publisher_verifies_immutable_release_tag_and_publishes_via_release_ops():
     workflow = (ROOT / ".github/workflows/publish.yml").read_text(encoding="utf-8")
-    commands = [shlex.split(line.strip()) for line in workflow.splitlines()]
-    (install,) = [command for command in commands if ".[dev]" in command]
-    assert install[:4] == ["python", "-m", "pip", "install"]
-    assert install[install.index("-e") + 1] == ".[dev]"
-    assert "run: python -m pytest -q" in workflow
+    assert "OpenHCSDev/release-ops/actions/verify-release-commit@" in workflow
+    assert 'required_workflows: \'["CI"]\'' in workflow
+    assert "OpenHCSDev/release-ops/actions/publish-pure-pypi@" in workflow
 
 
 def test_editable_artifact_owns_checkout_path_and_roi_dev_requirement(tmp_path, monkeypatch):
