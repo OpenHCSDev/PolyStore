@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   test-and-deploy:
-    uses: OpenHCSDev/release-ops/.github/workflows/pytest-coverage-pages.yml@344e8c67fddb3553e465f52e7c98586b7153bd37
+    uses: OpenHCSDev/release-ops/.github/workflows/pytest-coverage-pages.yml@e651ee5ac1f5bec8edbf024370113663ce2844e9
     with:
-      release_ops_ref: "344e8c67fddb3553e465f52e7c98586b7153bd37"
+      release_ops_ref: "e651ee5ac1f5bec8edbf024370113663ce2844e9"
       package_import_name: "polystore"
