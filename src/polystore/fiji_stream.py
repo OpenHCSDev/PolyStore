@@ -118,12 +118,13 @@ class FijiStreamingBackend(StreamingBackend):
         self,
         data: StreamablePayload,
         item_path: StreamingItemPath,
+        stream_request: ViewerStreamRequest,
     ) -> ViewerStreamItemPayload:
         logger.info(
             "🔍 FIJI BACKEND: Preparing image data for %s",
             item_path.value,
         )
-        return super()._prepare_image_batch_item(data, item_path)
+        return super()._prepare_image_batch_item(data, item_path, stream_request)
 
     def _prepare_roi_batch_item(
         self,

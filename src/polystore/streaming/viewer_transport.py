@@ -7,6 +7,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import Enum
+from multiprocessing import shared_memory
 from pathlib import Path
 from typing import (
     ClassVar,
@@ -16,6 +17,7 @@ from typing import (
 
 from metaclass_registry import AutoRegisterMeta
 from zmqruntime.config import ZMQConfig
+from zmqruntime.transfer import TransferPayload
 from zmqruntime.viewer_protocol import (
     ViewerBatchContextWireField,
     ViewerBatchDisplayPayload,
@@ -160,6 +162,59 @@ class ExplicitViewerTransportConfig(ViewerTransportConfigSelection):
 
     def resolve(self, default_transport_config: ZMQConfig) -> ZMQConfig:
         return self.config
+
+
+
+class ViewerStreamTransferPolicy(ABC):
+    """Nominal transfer-payload policy for one viewer stream request."""
+
+    @abstractmethod
+    def create_transfer_payload(
+        self,
+        endpoint: ViewerTransportEndpoint,
+        data: object,
+        *,
+        shm_prefix: str,
+    ) -> tuple[TransferPayload, shared_memory.SharedMemory | None]:
+        """Allocate or frame ``data`` for ``endpoint``."""
+
+
+@dataclass(frozen=True)
+class EndpointViewerTransferPolicy(ViewerStreamTransferPolicy):
+    """Select same-kernel shared memory or remote wire framing from endpoint locality."""
+
+    def create_transfer_payload(
+        self,
+        endpoint: ViewerTransportEndpoint,
+        data: object,
+        *,
+        shm_prefix: str,
+    ) -> tuple[TransferPayload, shared_memory.SharedMemory | None]:
+        return endpoint.create_transfer_payload(
+            data,
+            shm_prefix=shm_prefix,
+            unlink_on_read=False,
+            force_remote_stream=False,
+        )
+
+
+@dataclass(frozen=True)
+class RemoteViewerTransferPolicy(ViewerStreamTransferPolicy):
+    """Frame ``data`` as a ``RemoteStreamTransferPayload`` over ``ArrayWireFrame``."""
+
+    def create_transfer_payload(
+        self,
+        endpoint: ViewerTransportEndpoint,
+        data: object,
+        *,
+        shm_prefix: str,
+    ) -> tuple[TransferPayload, shared_memory.SharedMemory | None]:
+        return endpoint.create_transfer_payload(
+            data,
+            shm_prefix=shm_prefix,
+            unlink_on_read=False,
+            force_remote_stream=True,
+        )
 
 
 DEFAULT_VIEWER_ACK_TIMEOUT_MS = 30_000
@@ -355,6 +410,7 @@ class ViewerStreamItemPayload:
 
     item_payload: ViewerWireMapping
     streaming_data_type: StreamingDataType
+    allocated_shm_names: tuple[str, ...] = ()
 
     @property
     def wire_data_type(self) -> str:
@@ -446,6 +502,7 @@ class ViewerStreamRequest(ViewerStreamMessageContext):
     source: ViewerStreamSource
     producer: ViewerStreamProducer
     transport_config: ViewerTransportConfigSelection = DefaultViewerTransportConfig()
+    transfer_policy: ViewerStreamTransferPolicy = EndpointViewerTransferPolicy()
 
     @classmethod
     def from_message_context(
@@ -457,6 +514,7 @@ class ViewerStreamRequest(ViewerStreamMessageContext):
         source: ViewerStreamSource,
         producer: ViewerStreamProducer,
         transport_config: ViewerTransportConfigSelection = DefaultViewerTransportConfig(),
+        transfer_policy: ViewerStreamTransferPolicy = EndpointViewerTransferPolicy(),
     ) -> ViewerStreamRequest:
         return cls(
             viewer_transport=viewer_transport,
@@ -464,6 +522,7 @@ class ViewerStreamRequest(ViewerStreamMessageContext):
             source=source,
             producer=producer,
             transport_config=transport_config,
+            transfer_policy=transfer_policy,
             message_extra=message_context.message_extra,
             images_dir=message_context.images_dir,
         )
