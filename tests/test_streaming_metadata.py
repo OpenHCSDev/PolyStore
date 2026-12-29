@@ -38,7 +38,7 @@ class MetadataProbeStreamingBackend(StreamingBackend):
     VIEWER_TYPE = "probe"
     SHM_PREFIX = "probe_"
 
-    def _prepare_batch_item(self, request: StreamingItemPreparationRequest):
+    def _prepare_batch_item(self, request: StreamingItemPreparationRequest, _stream_request: ViewerStreamRequest):
         return ViewerStreamItemPayload(
             item_payload={"path": request.item_path.wire_value, "payload": "ok"},
             streaming_data_type=StreamingDataType.IMAGE,

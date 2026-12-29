@@ -13,18 +13,24 @@ import uuid
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from multiprocessing import resource_tracker, shared_memory
-from multiprocessing.shared_memory import _USE_POSIX
+from multiprocessing import shared_memory
 from pathlib import Path
 from types import MappingProxyType
 from typing import TypeAlias
 
 import numpy as np
 import zmq
+from metaclass_registry.mro_dispatch import MroDispatch, handles
+from python_introspect.nominal import FieldCodec
 from zmqruntime import queue_tracker
 from zmqruntime.ack_listener import GlobalAckListener
 from zmqruntime.config import ZMQConfig
 from zmqruntime.messages import AckReturnRoute, ImageTransferIdentity
+from zmqruntime.transfer import (
+    LocalSharedMemoryTransferPayload,
+    RemoteStreamTransferPayload,
+    TransferPayload,
+)
 from zmqruntime.viewer_protocol import (
     ViewerAckPolicy,
     ViewerBatchItemPayload,
@@ -154,6 +160,7 @@ class StreamingBuiltBatch:
     batch_images: list[dict[str, ViewerWireValue]]
     image_ids: list[str]
     message: dict[str, ViewerWireValue]
+    allocated_shm_names: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -191,6 +198,7 @@ class StreamingItemPreparationRequest(ABC):
     def prepare_for_backend(
         self,
         backend: StreamingBackend,
+        stream_request: ViewerStreamRequest,
     ) -> ViewerStreamItemPayload:
         """Encode this item through ``backend``'s viewer-specific protocol."""
 
@@ -232,8 +240,13 @@ class ImageItemPreparationRequest(StreamingItemPreparationRequest):
     def prepare_for_backend(
         self,
         backend: StreamingBackend,
+        stream_request: ViewerStreamRequest,
     ) -> ViewerStreamItemPayload:
-        return backend._prepare_image_batch_item(self.image_data, self.item_path)
+        return backend._prepare_image_batch_item(
+            self.image_data,
+            self.item_path,
+            stream_request,
+        )
 
 
 @dataclass(frozen=True)
@@ -254,31 +267,13 @@ class RoiItemPreparationRequest(StreamingItemPreparationRequest):
     def prepare_for_backend(
         self,
         backend: StreamingBackend,
+        _stream_request: ViewerStreamRequest,
     ) -> ViewerStreamItemPayload:
         return backend._prepare_roi_batch_item(
             self.rois,
             self.item_path,
             self.streaming_data_type,
         )
-
-
-@dataclass(frozen=True)
-class StreamingSharedMemoryBlock:
-    """Allocated shared memory and the wire payload that names it."""
-
-    shared_memory: shared_memory.SharedMemory
-    item_path: StreamingItemPath
-    shape: tuple[int, ...]
-    dtype: str
-    shm_name: str
-
-    def to_wire_mapping(self) -> dict[str, ViewerWireValue]:
-        return {
-            ViewerBatchItemWireField.PATH.value: self.item_path.wire_value,
-            ViewerBatchItemWireField.SHAPE.value: self.shape,
-            ViewerBatchItemWireField.DTYPE.value: self.dtype,
-            ViewerBatchItemWireField.SHM_NAME.value: self.shm_name,
-        }
 
 
 def _streamable_payload_to_numpy(data: StreamablePayload) -> np.ndarray:
@@ -289,57 +284,45 @@ def _streamable_payload_to_numpy(data: StreamablePayload) -> np.ndarray:
     return storage_numpy_array(data)
 
 
-class StreamingSharedMemoryAuthority:
-    """Own sender allocation and receiver attachment for shared-memory streams."""
-
-    @staticmethod
-    def _release_receiver_tracking(memory: shared_memory.SharedMemory) -> None:
-        """Keep a non-owning POSIX receiver from unlinking sender-owned memory."""
-        if _USE_POSIX:
-            resource_tracker.unregister(memory._name, "shared_memory")
+class _TransferSenderBookkeeping(MroDispatch):
+    """Nominal sender-side allocation bookkeeping keyed on ``TransferPayload`` subtype."""
 
     @classmethod
-    def copy_sender_owned_array(
+    def record(
         cls,
-        *,
-        name: str,
-        shape: Sequence[int],
-        dtype: str | np.dtype,
-    ) -> np.ndarray:
-        """Copy an attached array without transferring allocation ownership."""
-        memory = shared_memory.SharedMemory(name=name)
-        try:
-            cls._release_receiver_tracking(memory)
-            return np.ndarray(shape, dtype=dtype, buffer=memory.buf).copy()
-        finally:
-            memory.close()
+        transfer: TransferPayload,
+        shm: shared_memory.SharedMemory | None,
+        blocks: dict[str, shared_memory.SharedMemory],
+    ) -> tuple[str, ...]:
+        recorded: list[tuple[str, ...]] = []
+        _TRANSFER_SENDER_BOOKKEEPING.dispatch_sync(transfer, shm, blocks, recorded)
+        return recorded[0]
 
-    @classmethod
-    def create(
-        cls,
-        *,
-        data: StreamablePayload,
-        item_path: StreamingItemPath,
-        shm_prefix: str,
-    ) -> StreamingSharedMemoryBlock:
-        np_data = _streamable_payload_to_numpy(data)
-        shm_name = f"{shm_prefix}{uuid.uuid4().hex[:12]}"
-        shm = shared_memory.SharedMemory(
-            create=True,
-            size=max(1, np_data.nbytes),
-            name=shm_name,
-        )
+    @handles(LocalSharedMemoryTransferPayload)
+    def local_shared_memory(
+        self,
+        transfer: LocalSharedMemoryTransferPayload,
+        shm: shared_memory.SharedMemory,
+        blocks: dict[str, shared_memory.SharedMemory],
+        recorded: list[tuple[str, ...]],
+    ) -> object:
+        blocks[transfer.shm_name] = shm
+        recorded.append((transfer.shm_name,))
+        return self.DISCARD
 
-        shm_array = np.ndarray(np_data.shape, dtype=np_data.dtype, buffer=shm.buf)
-        shm_array[:] = np_data[:]
+    @handles(RemoteStreamTransferPayload)
+    def remote_stream(
+        self,
+        _transfer: RemoteStreamTransferPayload,
+        _shm: None,
+        _blocks: dict[str, shared_memory.SharedMemory],
+        recorded: list[tuple[str, ...]],
+    ) -> object:
+        recorded.append(())
+        return self.DISCARD
 
-        return StreamingSharedMemoryBlock(
-            shared_memory=shm,
-            item_path=item_path,
-            shape=tuple(int(dimension) for dimension in np_data.shape),
-            dtype=str(np_data.dtype),
-            shm_name=shm_name,
-        )
+
+_TRANSFER_SENDER_BOOKKEEPING = _TransferSenderBookkeeping()
 
 
 def detect_streaming_data_type(
@@ -378,10 +361,11 @@ def _collect_component_names_metadata(
 def _prepare_streaming_batch_item_payloads(
     backend: StreamingBackend,
     request: StreamingBatchMessageRequest,
-) -> tuple[list[ViewerBatchItemPayload], list[str]]:
+) -> tuple[list[ViewerBatchItemPayload], list[str], tuple[str, ...]]:
     """Prepare nominal per-item viewer payloads and transmission bookkeeping."""
     item_payloads: list[ViewerBatchItemPayload] = []
     image_ids: list[str] = []
+    allocated_shm_names: list[str] = []
 
     for index, (data, file_path) in enumerate(
         zip(request.data_list, request.file_paths, strict=False)
@@ -391,8 +375,10 @@ def _prepare_streaming_batch_item_payloads(
         image_ids.append(image_id)
 
         item_payload = backend._prepare_batch_item(
-            StreamingItemPreparationRequest.from_payload(data, item_path)
+            StreamingItemPreparationRequest.from_payload(data, item_path),
+            request.stream_request,
         )
+        allocated_shm_names.extend(item_payload.allocated_shm_names)
         routed_payload = dict(item_payload.item_payload)
         routed_payload.update(ImageTransferIdentity(image_id, request.return_route).to_dict())
 
@@ -407,7 +393,7 @@ def _prepare_streaming_batch_item_payloads(
             )
         )
 
-    return (item_payloads, image_ids)
+    return (item_payloads, image_ids, tuple(allocated_shm_names))
 
 
 def prepare_streaming_batch_items(
@@ -415,7 +401,10 @@ def prepare_streaming_batch_items(
     request: StreamingBatchMessageRequest,
 ) -> tuple[list[dict[str, ViewerWireValue]], list[str]]:
     """Prepare per-item viewer wire payloads and transmission bookkeeping."""
-    item_payloads, image_ids = _prepare_streaming_batch_item_payloads(backend, request)
+    item_payloads, image_ids, _allocated_shm_names = _prepare_streaming_batch_item_payloads(
+        backend,
+        request,
+    )
     return ([item.to_wire_mapping() for item in item_payloads], image_ids)
 
 
@@ -459,7 +448,10 @@ def build_streaming_batch_message(
     if len(request.data_list) != len(request.file_paths):
         raise ValueError("data_list and file_paths must have the same length")
 
-    item_payloads, image_ids = _prepare_streaming_batch_item_payloads(backend, request)
+    item_payloads, image_ids, allocated_shm_names = _prepare_streaming_batch_item_payloads(
+        backend,
+        request,
+    )
     batch_images = [item.to_wire_mapping() for item in item_payloads]
     component_metadata_payload = _resolve_component_metadata_payload(
         request,
@@ -485,6 +477,7 @@ def build_streaming_batch_message(
         message=message,
         batch_images=batch_images,
         image_ids=image_ids,
+        allocated_shm_names=allocated_shm_names,
     )
 
 
@@ -574,18 +567,36 @@ class StreamingBackend(DataSink):
         self._shared_memory_blocks: dict[str, shared_memory.SharedMemory] = {}
         self._transport_config = transport_config
 
-    def create_shared_memory_payload(
+    def create_transfer_item_payload(
         self,
         data: StreamablePayload,
         file_path: FilePath,
-    ) -> dict[str, ViewerWireValue]:
-        block = StreamingSharedMemoryAuthority.create(
-            data=data,
-            item_path=StreamingItemPath(file_path),
+        stream_request: ViewerStreamRequest,
+    ) -> tuple[dict[str, ViewerWireValue], tuple[str, ...]]:
+        np_data = _streamable_payload_to_numpy(data)
+        transfer, shm = stream_request.transfer_policy.create_transfer_payload(
+            stream_request.viewer_transport,
+            np_data,
             shm_prefix=self.SHM_PREFIX,
         )
-        self._shared_memory_blocks[block.shm_name] = block.shared_memory
-        return block.to_wire_mapping()
+        allocated_shm_names = _TransferSenderBookkeeping.record(
+            transfer,
+            shm,
+            self._shared_memory_blocks,
+        )
+        encoded_transfer = ViewerWirePayload.value(
+            FieldCodec.encode(transfer, TransferPayload),
+            context="viewer item transfer payload",
+        )
+        return (
+            {
+                ViewerBatchItemWireField.PATH.value: StreamingItemPath(file_path).wire_value,
+                ViewerBatchItemWireField.SHAPE.value: transfer.shape_tuple(),
+                ViewerBatchItemWireField.DTYPE.value: transfer.dtype_str(),
+                TransferPayload.wire_key: encoded_transfer,
+            },
+            allocated_shm_names,
+        )
 
     def _register_with_queue_tracker(
         self,
@@ -608,26 +619,31 @@ class StreamingBackend(DataSink):
         for image_id in image_ids:
             tracker.register_sent(image_id)
 
-    def _cleanup_shared_memory_blocks(self, batch_images, unlink: bool = False) -> None:
-        for img in batch_images:
-            shm_name = img.get(ViewerBatchItemWireField.SHM_NAME.value)
-            if shm_name and shm_name in self._shared_memory_blocks:
+    def _release_batch_shared_memory(self, shm_names: Sequence[str]) -> None:
+        for shm_name in shm_names:
+            if shm_name in self._shared_memory_blocks:
                 try:
                     shm = self._shared_memory_blocks.pop(shm_name)
                     shm.close()
-                    if unlink:
-                        shm.unlink()
-                except Exception as e:
-                    logger.warning(f"Failed to cleanup shared memory {shm_name}: {e}")
+                    shm.unlink()
+                except Exception as error:
+                    logger.warning(f"Failed to cleanup shared memory {shm_name}: {error}")
 
     def _prepare_image_batch_item(
         self,
         data: StreamablePayload,
         item_path: StreamingItemPath,
+        stream_request: ViewerStreamRequest,
     ) -> ViewerStreamItemPayload:
+        item_payload, allocated_shm_names = self.create_transfer_item_payload(
+            data,
+            item_path.value,
+            stream_request,
+        )
         return ViewerStreamItemPayload(
-            item_payload=self.create_shared_memory_payload(data, item_path.value),
+            item_payload=item_payload,
             streaming_data_type=StreamingDataType.IMAGE,
+            allocated_shm_names=allocated_shm_names,
         )
 
     def _prepare_roi_batch_item(
@@ -641,8 +657,9 @@ class StreamingBackend(DataSink):
     def _prepare_batch_item(
         self,
         request: StreamingItemPreparationRequest,
+        stream_request: ViewerStreamRequest,
     ) -> ViewerStreamItemPayload:
-        return request.prepare_for_backend(self)
+        return request.prepare_for_backend(self, stream_request)
 
     def display_payload_extra(
         self,
@@ -742,10 +759,7 @@ class StreamingBackend(DataSink):
             socket.send_json(built_batch.message)
             ack_response = ack_policy.receive(
                 socket,
-                lambda: self._cleanup_shared_memory_blocks(
-                    built_batch.batch_images,
-                    unlink=True,
-                ),
+                lambda: self._release_batch_shared_memory(built_batch.allocated_shm_names),
                 port=transport_endpoint.port,
             )
             logger.info(
@@ -760,7 +774,7 @@ class StreamingBackend(DataSink):
         # A successful REP certifies that the viewer copied every shared-memory
         # payload into receiver-owned memory. The sender remains the allocation
         # owner and releases each block only after that transfer boundary.
-        self._cleanup_shared_memory_blocks(built_batch.batch_images, unlink=True)
+        self._release_batch_shared_memory(built_batch.allocated_shm_names)
 
     def save(self, data: StreamablePayload | str, identifier: FilePath, **kwargs) -> None:
         """

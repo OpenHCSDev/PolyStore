@@ -1,144 +1,176 @@
 from __future__ import annotations
 
+import os
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
+from python_introspect.nominal import FieldCodec
+from zmqruntime.config import TransportMode
+from zmqruntime.transfer import (
+    LocalSharedMemoryTransferPayload,
+    RemoteStreamTransferPayload,
+    TransferPayload,
+)
+from zmqruntime.viewer_protocol import ViewerBatchItemWireField, ViewerTransportEndpoint
 
+from polystore.napari_stream import NapariStreamingBackend
 from polystore.streaming import (
-    StreamingSharedMemoryAuthority,
-    _streaming_backend,
+    EndpointViewerTransferPolicy,
+    RemoteViewerTransferPolicy,
 )
 from polystore.streaming._streaming_backend import (
     StreamingItemPath,
     detect_streaming_data_type,
 )
+from polystore.streaming.identity import StreamProducerIdentity
+from polystore.streaming.viewer_transport import (
+    BatchViewerStreamSourceMetadata,
+    ViewerDisplayConfigABC,
+    ViewerSourceHandlerABC,
+    ViewerStreamProducer,
+    ViewerStreamRequest,
+    ViewerStreamSource,
+    ViewerStreamSourceIdentity,
+)
 from polystore.streaming_constants import StreamingDataType
 
 
-class _SharedMemoryProbe:
-    def __init__(self, source: np.ndarray) -> None:
-        self._name = "/sender-owned"
-        self.buf = bytearray(source.tobytes())
-        self.closed = False
+class _DisplayConfigStub(ViewerDisplayConfigABC):
+    COMPONENT_ORDER = ("well", "site", "channel")
 
-    def close(self) -> None:
-        self.closed = True
+    def component_modes(self):
+        return {"well": "stack", "site": "stack", "channel": "stack"}
 
-
-class _CreatedSharedMemoryProbe:
-    def __init__(self, *, size: int, name: str) -> None:
-        self.name = name
-        self.size = size
-        self.buf = bytearray(size)
+    def display_payload_extra(self):
+        return {}
 
 
-def test_non_posix_receiver_copies_without_resource_tracker_unregister(
-    monkeypatch,
-) -> None:
-    source = np.arange(12, dtype=np.uint16).reshape(3, 4)
-    memory = _SharedMemoryProbe(source)
-    unregister_calls = []
-    monkeypatch.setattr(_streaming_backend, "_USE_POSIX", False)
-    monkeypatch.setattr(
-        _streaming_backend.shared_memory,
-        "SharedMemory",
-        lambda *, name: memory,
-    )
-    monkeypatch.setattr(
-        _streaming_backend.resource_tracker,
-        "unregister",
-        lambda *args: unregister_calls.append(args),
-    )
-
-    copied = StreamingSharedMemoryAuthority.copy_sender_owned_array(
-        name="sender-owned",
-        shape=source.shape,
-        dtype=str(source.dtype),
-    )
-
-    np.testing.assert_array_equal(copied, source)
-    assert copied.flags.owndata
-    assert unregister_calls == []
-    assert memory.closed
+class _MetadataScopeStub:
+    def get_component_values(self, _component_name: str):
+        return None
 
 
-def test_posix_receiver_releases_tracking_without_unlinking_sender_memory(
-    monkeypatch,
-) -> None:
-    source = np.arange(6, dtype=np.float32).reshape(2, 3)
-    memory = _SharedMemoryProbe(source)
-    unregister_calls = []
-    monkeypatch.setattr(_streaming_backend, "_USE_POSIX", True)
-    monkeypatch.setattr(
-        _streaming_backend.shared_memory,
-        "SharedMemory",
-        lambda *, name: memory,
-    )
-    monkeypatch.setattr(
-        _streaming_backend.resource_tracker,
-        "unregister",
-        lambda *args: unregister_calls.append(args),
-    )
-
-    copied = StreamingSharedMemoryAuthority.copy_sender_owned_array(
-        name="sender-owned",
-        shape=source.shape,
-        dtype=source.dtype,
-    )
-
-    np.testing.assert_array_equal(copied, source)
-    assert unregister_calls == [(memory._name, "shared_memory")]
-    assert memory.closed
+class _MetadataHandlerStub:
+    def at(self, _dataset_root):
+        return _MetadataScopeStub()
 
 
-def test_receiver_closes_attachment_when_array_projection_fails(monkeypatch) -> None:
-    source = np.arange(2, dtype=np.uint8)
-    memory = _SharedMemoryProbe(source)
-    monkeypatch.setattr(_streaming_backend, "_USE_POSIX", False)
-    monkeypatch.setattr(
-        _streaming_backend.shared_memory,
-        "SharedMemory",
-        lambda *, name: memory,
-    )
-
-    with pytest.raises(TypeError, match="buffer is too small"):
-        StreamingSharedMemoryAuthority.copy_sender_owned_array(
-            name="sender-owned",
-            shape=(3,),
-            dtype=source.dtype,
+class _SourceHandlerStub(ViewerSourceHandlerABC):
+    def __init__(self) -> None:
+        self.parser = SimpleNamespace(
+            parse_filename=lambda _filename: {"well": "A01", "site": 1, "channel": 1}
         )
+        self.metadata_handler = _MetadataHandlerStub()
 
-    assert memory.closed
 
-
-def test_sender_allocates_transport_storage_for_empty_array(monkeypatch) -> None:
-    created = []
-
-    def shared_memory_factory(*, create, size, name):
-        assert create is True
-        memory = _CreatedSharedMemoryProbe(size=size, name=name)
-        created.append(memory)
-        return memory
-
-    monkeypatch.setattr(
-        _streaming_backend.shared_memory,
-        "SharedMemory",
-        shared_memory_factory,
+def _stream_request(*, transfer_policy) -> ViewerStreamRequest:
+    return ViewerStreamRequest(
+        viewer_transport=ViewerTransportEndpoint(
+            host="127.0.0.1",
+            port=5555,
+            transport_mode=TransportMode.TCP,
+        ),
+        display_config=_DisplayConfigStub(),
+        source=ViewerStreamSource(
+            identity=ViewerStreamSourceIdentity(
+                source_handler=_SourceHandlerStub(),
+                dataset_root=None,
+            ),
+            metadata=BatchViewerStreamSourceMetadata({"well": "A01", "site": 1, "channel": 1}),
+        ),
+        producer=ViewerStreamProducer.from_identity(
+            StreamProducerIdentity(
+                origin="pipeline",
+                output_kind="main",
+                output_key="main",
+                projection_key="main",
+                step_name="SegmentCells",
+            )
+        ),
+        transfer_policy=transfer_policy,
     )
 
-    block = StreamingSharedMemoryAuthority.create(
-        data=np.empty((0, 3), dtype=np.float32),
-        item_path=StreamingItemPath("empty.tif"),
-        shm_prefix="test_",
+
+def test_local_endpoint_allocates_non_unlinking_receiver_shared_memory() -> None:
+    source = np.arange(12, dtype=np.uint16).reshape(3, 4)
+    backend = NapariStreamingBackend()
+    try:
+        item_payload, allocated_names = backend.create_transfer_item_payload(
+            source,
+            "A01_s001_w1.tif",
+            _stream_request(transfer_policy=EndpointViewerTransferPolicy()),
+        )
+        assert len(allocated_names) == 1
+        assert allocated_names[0] in backend._shared_memory_blocks
+        assert item_payload[ViewerBatchItemWireField.SHAPE.value] == (3, 4)
+        assert item_payload[ViewerBatchItemWireField.DTYPE.value] == "uint16"
+
+        transfer = FieldCodec.decode(TransferPayload, item_payload[TransferPayload.wire_key])
+        assert isinstance(transfer, LocalSharedMemoryTransferPayload)
+        assert transfer.unlink_on_read is False
+
+        # Non-owning receiver materialization preserves sender allocation for subsequent reads
+        first_copy = transfer.materialize_numpy()
+        second_copy = transfer.materialize_numpy()
+        np.testing.assert_array_equal(first_copy, source)
+        np.testing.assert_array_equal(second_copy, source)
+
+        backend._release_batch_shared_memory(allocated_names)
+        assert backend._shared_memory_blocks == {}
+        with pytest.raises(FileNotFoundError):
+            transfer.materialize_numpy()
+    finally:
+        backend.cleanup()
+
+
+def test_remote_transfer_policy_frames_array_wire_frame_without_shared_memory() -> None:
+    source = np.linspace(0.0, 1.0, num=15, dtype=np.float32).reshape(3, 5)
+    backend = NapariStreamingBackend()
+    try:
+        item_payload, allocated_names = backend.create_transfer_item_payload(
+            source,
+            "A01_s001_w1.tif",
+            _stream_request(transfer_policy=RemoteViewerTransferPolicy()),
+        )
+        assert allocated_names == ()
+        assert backend._shared_memory_blocks == {}
+        assert item_payload[ViewerBatchItemWireField.SHAPE.value] == (3, 5)
+        assert np.dtype(item_payload[ViewerBatchItemWireField.DTYPE.value]) == np.dtype("float32")
+
+        transfer = FieldCodec.decode(TransferPayload, item_payload[TransferPayload.wire_key])
+        assert isinstance(transfer, RemoteStreamTransferPayload)
+        assert transfer.shape_tuple() == (3, 5)
+        assert np.dtype(transfer.dtype_str()) == np.dtype("float32")
+        np.testing.assert_array_equal(transfer.materialize_numpy(), source)
+    finally:
+        backend.cleanup()
+
+
+def test_sender_allocates_transport_storage_for_empty_array() -> None:
+    empty = np.empty((0, 3), dtype=np.uint8)
+    backend = NapariStreamingBackend()
+    try:
+        item_payload, allocated_names = backend.create_transfer_item_payload(
+            empty,
+            "empty.tif",
+            _stream_request(transfer_policy=EndpointViewerTransferPolicy()),
+        )
+        assert len(allocated_names) == 1
+        transfer = FieldCodec.decode(TransferPayload, item_payload[TransferPayload.wire_key])
+        materialized = transfer.materialize_numpy()
+        assert materialized.shape == (0, 3)
+        assert materialized.dtype == np.uint8
+    finally:
+        backend.cleanup()
+
+
+def test_detect_streaming_data_type_distinguishes_empty_roi_archive_from_image() -> None:
+    assert (
+        detect_streaming_data_type([], StreamingItemPath("A01_rois.roi.zip"))
+        is StreamingDataType.SHAPES
     )
-
-    assert created == [block.shared_memory]
-    assert block.shared_memory.size == 1
-    assert block.shape == (0, 3)
-    assert block.dtype == "float32"
-
-
-def test_empty_roi_archive_retains_vector_payload_semantics() -> None:
-    assert detect_streaming_data_type(
-        [],
-        StreamingItemPath("empty.graph.roi.zip"),
-    ) is StreamingDataType.SHAPES
+    assert (
+        detect_streaming_data_type(np.ones((2, 2), dtype=np.uint8), StreamingItemPath("A01.tif"))
+        is StreamingDataType.IMAGE
+    )

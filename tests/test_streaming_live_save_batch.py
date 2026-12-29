@@ -1,5 +1,3 @@
-"""Live ZeroMQ REQ/REP tests for StreamingBackend, FijiStreamingBackend, and NapariStreamingBackend."""
-
 from __future__ import annotations
 
 import threading
@@ -8,8 +6,10 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 import zmq
+from python_introspect.nominal import FieldCodec
 from zmqruntime.ack_listener import GlobalAckListener
 from zmqruntime.config import TransportMode, ZMQConfig
+from zmqruntime.transfer import RemoteStreamTransferPayload, TransferPayload
 from zmqruntime.viewer_protocol import (
     ViewerBatchItemWireField,
     ViewerBatchWireField,
@@ -20,7 +20,12 @@ from polystore.base import DataSink
 from polystore.fiji_stream import FijiStreamingBackend
 from polystore.napari_stream import NapariStreamingBackend
 from polystore.roi import ROI, PointShape, PolygonShape
-from polystore.streaming import StreamingBackend, StreamingSharedMemoryAuthority
+from polystore.streaming import (
+    EndpointViewerTransferPolicy,
+    RemoteViewerTransferPolicy,
+    StreamingBackend,
+    ViewerStreamTransferPolicy,
+)
 from polystore.streaming.identity import StreamProducerIdentity
 from polystore.streaming.viewer_transport import (
     BatchViewerStreamSourceMetadata,
@@ -63,7 +68,11 @@ class _SourceHandlerStub(ViewerSourceHandlerABC):
         self.metadata_handler = _MetadataHandlerStub()
 
 
-def _live_stream_kwargs(port: int) -> dict[str, ViewerStreamRequest]:
+def _live_stream_kwargs(
+    port: int,
+    *,
+    transfer_policy: ViewerStreamTransferPolicy = EndpointViewerTransferPolicy(),
+) -> dict[str, ViewerStreamRequest]:
     request = ViewerStreamRequest(
         viewer_transport=ViewerTransportEndpoint(
             host="127.0.0.1",
@@ -87,6 +96,7 @@ def _live_stream_kwargs(port: int) -> dict[str, ViewerStreamRequest]:
                 step_name="TraceNeurites",
             )
         ),
+        transfer_policy=transfer_policy,
     )
     return ViewerStreamBackendKwargs(request).to_kwargs()
 
@@ -108,10 +118,15 @@ def _free_tcp_port() -> int:
         (NapariStreamingBackend, StreamingDataType.SHAPES.value, StreamingDataType.POINTS.value),
     ],
 )
+@pytest.mark.parametrize(
+    "transfer_policy",
+    [EndpointViewerTransferPolicy(), RemoteViewerTransferPolicy()],
+)
 def test_live_save_batch_streams_images_shapes_and_points_via_datasink_lsp(
     backend_cls: type[StreamingBackend],
     expected_shape_type: str,
     expected_point_type: str,
+    transfer_policy: ViewerStreamTransferPolicy,
 ) -> None:
     assert not FijiStreamingBackend.__dict__.get("_prepare_batch_item")
     assert not NapariStreamingBackend.__dict__.get("_prepare_batch_item")
@@ -126,20 +141,17 @@ def test_live_save_batch_streams_images_shapes_and_points_via_datasink_lsp(
 
     received_batches: list[dict[str, object]] = []
     copied_arrays: list[np.ndarray] = []
+    decoded_transfers: list[TransferPayload] = []
 
     def serve_one_batch() -> None:
         msg = rep.recv_json()
         received_batches.append(msg)
         for item in msg[ViewerBatchWireField.IMAGES.value]:
-            shm_name = item.get(ViewerBatchItemWireField.SHM_NAME.value)
-            if shm_name is not None:
-                copied_arrays.append(
-                    StreamingSharedMemoryAuthority.copy_sender_owned_array(
-                        name=shm_name,
-                        shape=item[ViewerBatchItemWireField.SHAPE.value],
-                        dtype=item[ViewerBatchItemWireField.DTYPE.value],
-                    )
-                )
+            raw_transfer = item.get(TransferPayload.wire_key)
+            if raw_transfer is not None:
+                transfer = FieldCodec.decode(TransferPayload, raw_transfer)
+                decoded_transfers.append(transfer)
+                copied_arrays.append(transfer.materialize_numpy())
         rep.send_json({"status": "success", "count": len(msg[ViewerBatchWireField.IMAGES.value])})
 
     worker = threading.Thread(target=serve_one_batch, daemon=True)
@@ -165,7 +177,7 @@ def test_live_save_batch_streams_images_shapes_and_points_via_datasink_lsp(
                 "A01_s001_w1_tips.roi.zip",
                 "A01_s001_summary.csv",
             ],
-            **_live_stream_kwargs(viewer_port),
+            **_live_stream_kwargs(viewer_port, transfer_policy=transfer_policy),
         )
         worker.join(timeout=5.0)
         assert not worker.is_alive()
@@ -180,6 +192,8 @@ def test_live_save_batch_streams_images_shapes_and_points_via_datasink_lsp(
         ]
         assert len(copied_arrays) == 1
         np.testing.assert_array_equal(copied_arrays[0], image)
+        if isinstance(transfer_policy, RemoteViewerTransferPolicy):
+            assert isinstance(decoded_transfers[0], RemoteStreamTransferPayload)
         assert sink._shared_memory_blocks == {}
     finally:
         sink.cleanup()
@@ -231,13 +245,8 @@ def test_live_fiji_save_batch_streams_images_without_roifile() -> None:
     def serve_one_batch() -> None:
         msg = rep.recv_json()
         for item in msg[ViewerBatchWireField.IMAGES.value]:
-            copied_arrays.append(
-                StreamingSharedMemoryAuthority.copy_sender_owned_array(
-                    name=item[ViewerBatchItemWireField.SHM_NAME.value],
-                    shape=item[ViewerBatchItemWireField.SHAPE.value],
-                    dtype=item[ViewerBatchItemWireField.DTYPE.value],
-                )
-            )
+            transfer = FieldCodec.decode(TransferPayload, item[TransferPayload.wire_key])
+            copied_arrays.append(transfer.materialize_numpy())
         rep.send_json({"status": "success", "count": len(copied_arrays)})
 
     worker = threading.Thread(target=serve_one_batch, daemon=True)
