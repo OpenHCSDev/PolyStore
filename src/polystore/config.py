@@ -7,8 +7,11 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
-from numcodecs import LZ4, Blosc, Zlib, Zstd
-from numcodecs.abc import Codec
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from numcodecs import LZ4, Blosc, Zlib, Zstd
+    from numcodecs.abc import Codec
 
 from .formats import FileFormat
 
@@ -18,6 +21,8 @@ def _no_codec(compression_level: int, shuffle: bool) -> None:
 
 
 def _blosc_codec(compression_level: int, shuffle: bool) -> Blosc:
+    from numcodecs import Blosc
+
     return Blosc(cname="lz4", clevel=compression_level, shuffle=shuffle)
 
 
@@ -32,6 +37,8 @@ def _blosc_v3_codec(compression_level: int, shuffle: bool):
 
 
 def _zlib_codec(compression_level: int, shuffle: bool) -> Zlib:
+    from numcodecs import Zlib
+
     return Zlib(level=compression_level)
 
 
@@ -43,6 +50,8 @@ def _zlib_v3_codec(compression_level: int, shuffle: bool):
 
 
 def _lz4_codec(compression_level: int, shuffle: bool) -> LZ4:
+    from numcodecs import LZ4
+
     return LZ4(acceleration=compression_level)
 
 
@@ -55,6 +64,8 @@ def _lz4_v3_codec(compression_level: int, shuffle: bool):
 
 
 def _zstd_codec(compression_level: int, shuffle: bool) -> Zstd:
+    from numcodecs import Zstd
+
     return Zstd(level=compression_level)
 
 

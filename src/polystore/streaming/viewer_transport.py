@@ -7,15 +7,18 @@ from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import Enum
-from multiprocessing import shared_memory
 from pathlib import Path
 from typing import (
+    TYPE_CHECKING,
     ClassVar,
     Self,
     TypeAlias,
 )
 
 from metaclass_registry import AutoRegisterMeta
+
+if TYPE_CHECKING:
+    from multiprocessing import shared_memory
 from zmqruntime.config import ZMQConfig
 from zmqruntime.transfer import TransferPayload
 from zmqruntime.viewer_protocol import (

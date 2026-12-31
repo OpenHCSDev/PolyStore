@@ -253,16 +253,16 @@ wheels = [
 
 [[package]]
 name = "arraybridge"
-version = "0.5.4"
+version = "0.5.5"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "metaclass-registry" },
     { name = "numpy" },
     { name = "python-introspect" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/17/f4/0a68bd3b010fb9541fce65b28c012498533099164f29b8151f0857da55be/arraybridge-0.5.4.tar.gz", hash = "sha256:00d439bb3536fb59452dc5eba34d073c72a3a7b20fa7ccf360e80c8809f795ea", size = 137013, upload-time = "2026-12-29T07:13:39.459Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a3/81/e4c6dae9f946d9ea02743d7df948803f1de5340d740260f971914572206a/arraybridge-0.5.5.tar.gz", hash = "sha256:38a77bc1e527b22430c39e32f07a117cb5ccccd109a5be8f7c16f0cc7bcf2e0d", size = 137008, upload-time = "2026-12-31T03:33:55.975Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b7/4a/17c1f0b18bd7bd01ac35188da43ee0da0271ae182a864f8c87211591aaac/arraybridge-0.5.4-py3-none-any.whl", hash = "sha256:3c2dfabac0e4c6c69f2d927f7ea1f7d142ef3274bfc691ef8dc1a4ae4c763cb4", size = 47762, upload-time = "2026-12-29T07:13:38.578Z" },
+    { url = "https://files.pythonhosted.org/packages/c8/ce/18ca8df45ca09a71354b48ad3d1037362e819a33287c6547ff718862e8bd/arraybridge-0.5.5-py3-none-any.whl", hash = "sha256:5718f7080ab065535b1e19895a86d81f9ec665bbb75d682fedb23b8d8e5f3d28", size = 47768, upload-time = "2026-12-31T03:33:55.05Z" },
 ]
 
 [[package]]
@@ -1993,11 +1993,11 @@ wheels = [
 
 [[package]]
 name = "metaclass-registry"
-version = "0.5.4"
+version = "0.5.8"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/9e/8b/5dfae1a45eca196c1719885079e098feea597cfdd736677a45c81bb676aa/metaclass_registry-0.5.4.tar.gz", hash = "sha256:0d5cf65c5a1100fc26609d997917460ace85e313349217c51cd4f751c619c32f", size = 59529, upload-time = "2026-12-26T18:24:23.988Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/8a/bc/234c81e0964f703d7ca616943a5cd68f6448340c4223f0af1d573b2658c9/metaclass_registry-0.5.8.tar.gz", hash = "sha256:2d24387940b401879dee352e353b0cb4905a2dbab36dc895cc60d1a1d9aff344", size = 62670, upload-time = "2026-12-30T19:40:36.712Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/39/6f/1c716b52d11a1b2da9176c0e2af3bf18680576df132b9e726651805cabf6/metaclass_registry-0.5.4-py3-none-any.whl", hash = "sha256:e41b4681ef7bbb477dcd914d77e0504faff1344f9736bf7715253f607d5c9c97", size = 44560, upload-time = "2026-12-26T18:24:22.746Z" },
+    { url = "https://files.pythonhosted.org/packages/9f/03/217510ba0f6eaffb1b27a864bbd80b990d52d72d17da12545aae95612c12/metaclass_registry-0.5.8-py3-none-any.whl", hash = "sha256:87aceb873db93fa5f7b1d939b16354eabfd9da925a8d7ebc99136813f980b112", size = 46065, upload-time = "2026-12-30T19:40:35.888Z" },
 ]
 
 [[package]]
@@ -2957,7 +2957,7 @@ wheels = [
 
 [[package]]
 name = "polystore"
-version = "0.7.0"
+version = "0.7.1"
 source = { editable = "." }
 dependencies = [
     { name = "arraybridge" },
@@ -3048,7 +3048,7 @@ torch = [
 
 [package.metadata]
 requires-dist = [
-    { name = "arraybridge", specifier = ">=0.5.4" },
+    { name = "arraybridge", specifier = ">=0.5.5" },
     { name = "black", marker = "extra == 'dev'", specifier = ">=23.0.0" },
     { name = "coverage", marker = "extra == 'dev'", specifier = ">=7.3.2" },
     { name = "cucim-cu12", marker = "extra == 'gpu'", specifier = ">=25.6.0,<26.0.0" },
@@ -3066,7 +3066,7 @@ requires-dist = [
     { name = "jax-cuda12-plugin", marker = "extra == 'gpu'", specifier = ">=0.5.3,<0.6.0" },
     { name = "jaxlib", marker = "extra == 'gpu'", specifier = ">=0.5.3,<0.6.0" },
     { name = "jpype1", marker = "extra == 'dev'", specifier = ">=1.4.0" },
-    { name = "metaclass-registry", specifier = ">=0.5.4" },
+    { name = "metaclass-registry", specifier = ">=0.5.8" },
     { name = "numcodecs", specifier = ">=0.16.6" },
     { name = "numpy", specifier = ">=1.26.0" },
     { name = "ome-zarr", specifier = ">=0.12.2" },
@@ -3080,7 +3080,7 @@ requires-dist = [
     { name = "pyimagej", marker = "extra == 'bioformats'", specifier = "==1.7.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=7.4.0" },
     { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=4.1.0" },
-    { name = "python-introspect", specifier = ">=0.5.1" },
+    { name = "python-introspect", specifier = ">=0.5.4" },
     { name = "pyzmq", marker = "extra == 'all'", specifier = ">=25.0.0" },
     { name = "pyzmq", marker = "extra == 'streaming'", specifier = ">=25.0.0" },
     { name = "roifile", marker = "extra == 'dev'" },
@@ -3101,7 +3101,7 @@ requires-dist = [
     { name = "torch", marker = "extra == 'torch'", specifier = ">=2.0.0" },
     { name = "torchvision", marker = "extra == 'gpu'", specifier = ">=0.21.0,<0.23.0" },
     { name = "zarr", specifier = ">=3.1.3" },
-    { name = "zmqruntime", specifier = ">=0.7.0" },
+    { name = "zmqruntime", specifier = ">=0.8.2" },
 ]
 provides-extras = ["zarr", "torch", "jax", "tensorflow", "cupy", "streaming", "omero", "bioformats", "all", "dev", "docs", "gpu"]
 
@@ -3559,16 +3559,16 @@ wheels = [
 
 [[package]]
 name = "python-introspect"
-version = "0.5.1"
+version = "0.5.4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "annotated-types" },
     { name = "metaclass-registry" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/64/5b/077a3afefee518fb976393ab74bb9494d36d101cdeb3ef1a0a6b507f2c4e/python_introspect-0.5.1.tar.gz", hash = "sha256:c47c6d153e7ab2a8d953a17198b83045d91aaa02916229523fd8edbf008753b2", size = 117601, upload-time = "2026-12-29T07:01:52.169Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f7/ad/64e1e3ffdbd41a48a24985f8c646cb3f15a820df78a703bee96f2299011f/python_introspect-0.5.4.tar.gz", hash = "sha256:3f387c3cb7642ea51bd026289fb9a96838d3ecc07a6d8537af9fa7879a6cdaa8", size = 123529, upload-time = "2026-12-30T22:23:57.123Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/5b/fe/35146dc34b14c69038dc60abd709e52183bda03d4dd18645b903656cf2c9/python_introspect-0.5.1-py3-none-any.whl", hash = "sha256:e0cc3ec8e5d1da8d5705d51864ae456b5695147701c3fd5149a9d24cdc0b82f6", size = 99287, upload-time = "2026-12-29T07:01:50.976Z" },
+    { url = "https://files.pythonhosted.org/packages/10/3f/e07c9cd1accf73d1afe903a58477fc7d533794cf9999c38ec2d47eb419d8/python_introspect-0.5.4-py3-none-any.whl", hash = "sha256:f42bd6d5e699191869aeddb01d354232ed44ccd605c7c9c7b14c1a7a533caf1c", size = 108111, upload-time = "2026-12-30T22:23:56.123Z" },
 ]
 
 [[package]]
@@ -5084,7 +5084,7 @@ wheels = [
 
 [[package]]
 name = "zmqruntime"
-version = "0.7.0"
+version = "0.8.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "annotated-types" },
@@ -5095,7 +5095,7 @@ dependencies = [
     { name = "pyzmq" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f8/36/82182f8f44d40e873408434ba58ef6f4603167949a924eade713ed4d23de/zmqruntime-0.7.0.tar.gz", hash = "sha256:95d710dbe38ef6bd1eff23b37e6776ed0dc24a08c5c1e6ca4d0bb15b91cc911b", size = 765719, upload-time = "2026-12-29T09:30:13.506Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/86/a7/bcda35db892f84f8b547b4416749f2f9b5528c57609f751ee3fc6ecc03cf/zmqruntime-0.8.2.tar.gz", hash = "sha256:3d9917ed2e58f946b92a70fa47cb45f63de13c690f23574b7ecc780f8f6ec24f", size = 774343, upload-time = "2026-12-31T03:46:47.341Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f4/22/74db87eb9d8e72cf0f1b341a7810039f8a190fae313e07dd588a22af784d/zmqruntime-0.7.0-py3-none-any.whl", hash = "sha256:3871a9d858c68d4f4e9bcc7c22a2ad21fd395eac3983c904cbdb5b79560711f9", size = 138830, upload-time = "2026-12-29T09:30:12.057Z" },
+    { url = "https://files.pythonhosted.org/packages/97/3e/9a142b02ce0a1555648583dd1fce97dfa8b16d16186e2292ac6224602c67/zmqruntime-0.8.2-py3-none-any.whl", hash = "sha256:2ec8fd322d3c3d969f34c53e7d76bf8c5428e648997a49dcefb78895742bc7b0", size = 146305, upload-time = "2026-12-31T03:46:46.075Z" },
 ]

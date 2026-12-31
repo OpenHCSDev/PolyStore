@@ -10,7 +10,7 @@ from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Union
 
-import numpy as np
+from arraybridge import ArrayGeometry
 
 from polystore.base import (
     BackendBase,
@@ -142,7 +142,8 @@ class SourcePixelRef:
 
         projected = payload
         for index in self.source_axis_indices:
-            shape = np.shape(projected)
+            geometry = ArrayGeometry.from_value(projected)
+            shape = () if geometry is None else geometry.shape
             if not shape or index >= shape[0]:
                 raise StorageResolutionError(
                     f"Source ref {self!r} cannot select leading index {index} "
