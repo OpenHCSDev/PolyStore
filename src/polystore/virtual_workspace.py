@@ -10,26 +10,7 @@ from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Union
 
-from typing import Protocol, runtime_checkable
-
-
-@runtime_checkable
-class _HasShapeTuple(Protocol):
-    @property
-    def shape(self) -> tuple[int, ...]: ...
-
-
-def _payload_shape(value: object) -> tuple[int, ...]:
-    if isinstance(value, _HasShapeTuple):
-        return tuple(int(dim) for dim in value.shape)
-    dims: list[int] = []
-    cursor = value
-    while isinstance(cursor, (list, tuple)):
-        dims.append(len(cursor))
-        if not cursor:
-            break
-        cursor = cursor[0]
-    return tuple(dims)
+from arraybridge import ArrayGeometry
 
 from polystore.base import (
     BackendBase,
@@ -161,7 +142,8 @@ class SourcePixelRef:
 
         projected = payload
         for index in self.source_axis_indices:
-            shape = _payload_shape(projected)
+            geometry = ArrayGeometry.from_value(projected)
+            shape = () if geometry is None else geometry.shape
             if not shape or index >= shape[0]:
                 raise StorageResolutionError(
                     f"Source ref {self!r} cannot select leading index {index} "
